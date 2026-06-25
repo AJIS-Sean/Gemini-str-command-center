@@ -1,0 +1,481 @@
+# STR Command Center Handoff Notes
+
+## Completed Phase Notes
+
+These notes summarize the completed work through the current STR Command Center baseline so a new session can continue without relying on prior chat context.
+
+### v0.4 - Booking Details + Related Records Validation
+
+v0.4 established the app as a trustworthy read-only validation tool against real Google Sheet-backed data.
+
+The main focus was making sure booking details, turnover records, tasks, calendar imports, and payout calculations were tied to real Sheet values rather than inferred or demo-style placeholders. Parser behavior was tightened so blank Sheet fields remain blank and display as `Not listed`, while explicit zero values such as `$0` are preserved correctly.
+
+Key outcomes:
+
+* Preserved the read-only `/api/data` behavior for the validation milestone.
+* Removed invented fallback values such as fake task names, fake assignees, fake channels, and fake operational defaults.
+* Centralized turnover matching logic across booking details, status banner readiness, and calendar turnover bars.
+* Matched turnovers by booking ID first, checkout date second, and guest/date fallback third.
+* Matched related tasks by booking ID or linked turnover ID.
+* Matched calendar imports by matched booking ID or exact calendar UID.
+* Aligned calendar and list views so both show the same eligible booking set.
+* Kept cancelled and invalid rows out of active calendar/list views.
+* Improved booking details modal readability while keeping the app read-only.
+* Added validation tests for parser behavior, matching, filters, payout consistency, and related records.
+
+Result: v0.4 gave us confidence that the app was accurately reflecting the live tracker before introducing any write workflows.
+
+### v0.5 - Turnover Checklist Updates
+
+v0.5 introduced the first controlled write workflow: updating turnover checklist fields in the Google Sheets `Turnovers` tab.
+
+This was intentionally narrow. Booking records, tasks, expenses, hours, and calendar imports remain read-only. Writes are limited to linked turnover rows and precise checklist-related cells.
+
+Key outcomes:
+
+* Updated Google Sheets OAuth scope from read-only to write-capable Sheets access.
+* Added write-scope awareness and reconnect messaging when needed.
+* Added a focused turnover checklist update API.
+* Writes target only the matched Turnovers row.
+* Checklist writes are limited to columns `H:Q`.
+* Optional issue flag and notes support were added without broad row overwrites.
+* Booking data remains protected from mutation.
+* Derived turnover bars remain visual and are not directly written as Sheet records.
+* Added Save / Cancel behavior in the Turnover / Readiness modal.
+* Save refreshes Sheet data, recalculates readiness, updates calendar bars, and updates the status banner.
+* Save failure keeps the modal open and preserves local changes for retry.
+
+Result: v0.5 safely moved the app from read-only validation into controlled operations, starting with the lowest-risk workflow: turnover readiness updates.
+
+### App-Managed Turnover Generation
+
+After v0.5, turnover generation was added so the app can keep the `Turnovers` tab aligned with eligible bookings.
+
+For every eligible booking, the app now ensures a linked turnover exists using:
+
+```text
+TURN-{Booking ID}
+```
+
+Eligibility rules:
+
+* Booking ID is present.
+* Check-in and checkout dates are present.
+* Booking status is not cancelled.
+* Channel is not Owner Block or Blocked.
+
+Sync behavior:
+
+* Reads Bookings and Turnovers.
+* Creates missing turnover rows.
+* Updates only booking-derived turnover fields.
+* Preserves manual turnover fields such as status, assignee, checklist items, issue flag, and notes.
+* Cancelled linked bookings are marked as not required/cancelled rather than deleting turnover rows.
+* Calendar imports do not create turnovers.
+
+Result: Turnovers are now app-managed from Bookings, while manual operational fields remain protected.
+
+### Automatic Turnover Sync
+
+Turnover sync was improved so the user no longer needs to press a manual sync button after a new booking appears.
+
+Key outcomes:
+
+* Turnover sync now runs automatically during data refresh.
+* New eligible bookings are picked up and linked turnovers are created.
+* The app quietly refreshes data while visible and when no modal is open.
+* Manual turnover fields continue to be preserved.
+* No booking writes were introduced.
+
+Result: The tracker now behaves more like a live operations board: new bookings naturally produce linked turnover records.
+
+### Readiness Workflow Improvements
+
+Several readiness UX and logic improvements were completed after the initial v0.5 write workflow.
+
+Key outcomes:
+
+* Final Ready Confirmed now acts as a shortcut that checks all checklist items and brings the turnover to 100%.
+* The readiness card in the status banner can open the same editable Turnover / Readiness modal used by calendar turnover bars.
+* Readiness updates from the banner write back to the same linked Turnovers row.
+* The status banner now reflects the current relevant turnover checklist.
+* Readiness indicators use green for 100% complete and yellow/orange for incomplete.
+* Turnover bars are gray, with readiness/status indicators providing the color signal.
+* The readiness status bar now displays 10 checklist segments and scales to the available card width.
+
+Result: Readiness can now be inspected and updated from both the calendar turnover bar and the top status banner, using one consistent write path.
+
+### Property Status + Time-Aware Decision Matrix
+
+The status banner was updated to use a clearer decision matrix tied to Central Time.
+
+Key outcomes:
+
+* Property status now respects check-in time, not just calendar date.
+* A guest arriving today does not make the property `Occupied` before the configured check-in time.
+* Today's arrival messaging includes check-in time in CT.
+* Status states now better distinguish vacant ready, turnover risk, guest arriving today, occupied, and upcoming stay conditions.
+* Readiness and arrival countdown logic are now coordinated through a centralized decision helper.
+
+Result: The top banner better reflects real-world operating status instead of date-only assumptions.
+
+### Calendar + Turnover Visual Refinements
+
+The calendar view received targeted refinements without changing the overall design.
+
+Key outcomes:
+
+* Turnover bars were changed to gray for visual consistency.
+* Readiness indicators and percentages now carry the operational color signal.
+* 100% readiness is green.
+* Less than 100% readiness is yellow/orange.
+* Hover summary popups now render above month banners and avoid being clipped at screen edges.
+* Hover summaries were relabeled to read more naturally, such as `Turnover from [Guest Name]`.
+
+Result: The calendar remains familiar, but operational signals are clearer and easier to scan.
+
+### v0.7 - Append-Only Guest Booking Creation
+
+v0.7 adds the first Booking write workflow as a tightly scoped append-only creation flow for guest bookings.
+
+Key outcomes:
+
+* Preserved the v0.5 visual baseline and calendar-first layout.
+* Added append-only guest booking creation into `Bookings!A:AC` for Manual/Direct, Airbnb, and VRBO.
+* Booking IDs are suggested as `MAN-YYYYMMDD-###`, `AIR-YYYYMMDD-###`, or `VRB-YYYYMMDD-###`, remain editable, and are uniqueness-validated before append.
+* New guest bookings capture essential stay fields plus payout/fee fields.
+* Existing Booking rows remain protected from edit, delete, reorder, clear, and overwrite actions.
+* Owner/maintenance block creation remains out of scope.
+* Kept linked Turnovers checklist readiness as the only turnover readiness write workflow.
+* Confirmed task, expense, hour, and calendar import writes remain out of scope.
+* Retained automatic app-managed turnover sync from eligible Bookings rows using `TURN-{Booking ID}`.
+* Retained readiness edits from the turnover modal and top status banner.
+* Retained Final Ready Confirmed as the 100% readiness shortcut.
+* Retained 10-segment readiness progress, gray turnover bars, and green/yellow readiness indicators.
+* Retained Central Time property status logic and clamped hover summaries.
+* Aligned the fallback Sheet ID with the documented production tracker.
+
+Result: v0.7 permits append-only guest booking creation and linked turnover readiness writes, while block creation, broader edit/delete, and operational write workflows remain intentionally deferred.
+
+### Current Baseline
+
+The app now supports:
+
+* Live Google Sheets connection.
+* Calendar-first STR command center layout.
+* Booking/list consistency.
+* Sheet-backed booking details.
+* Linked turnover records.
+* Automatic turnover generation from eligible bookings.
+* Append-only guest booking creation for Manual/Direct, Airbnb, and VRBO.
+* Controlled turnover checklist writes.
+* Readiness updates from calendar bars and the status banner.
+* Time-aware property status in Central Time.
+* Payout totals based on estimated payout.
+* Read-only protection for existing bookings, tasks, expenses, hours, and calendar imports.
+
+The app remains desktop-first and operationally focused, with no unrelated write workflows added.
+
+## Current Version
+
+**v0.7 - Append-Only Guest Booking Creation**
+
+## Current State
+
+The app is now a desktop-first STR Command Center connected to the Google Sheet through Google OAuth, with controlled write workflows for append-only guest booking creation and linked turnover checklist rows.
+
+The current app should be treated as the v0.7 baseline. Existing booking rows, task data, expenses, hours, calendar imports, and derived turnover bars remain read-only.
+
+## Current Capabilities
+
+* App connects to Google Sheets through Google OAuth.
+* OAuth now requests the full Sheets scope required for turnover checklist updates.
+* Users with older read-only tokens may need to disconnect and reconnect Google Sheets.
+* Runtime mock/sample booking data has been removed.
+* App uses live Sheet data states:
+
+  * loading
+  * connected
+  * auth-required
+  * config-error
+  * load-error
+  * empty
+* Calendar renders live Sheet-backed bookings.
+* Manual/Direct, Airbnb, and VRBO guest bookings can be appended to the `Bookings` tab from the Add Booking modal.
+* Booking creation appends exactly one `Bookings!A:AC` row and does not edit existing rows.
+* Booking creation writes `B: Channel` from the selected channel and `X: Source` as `manual`, `airbnb`, or `vrbo`.
+* Booking creation calculates `G: Nights` checkout-exclusively from check-in and checkout dates.
+* Booking bars use `Est. Payout` from the Sheet as the right-side chip.
+* Monthly estimated payout totals use `Est. Payout`, not gross booking revenue.
+* Occupancy remains checkout-exclusive.
+* Calendar bars visually reflect bookings without changing occupancy logic.
+* Derived turnover bars are created visually after eligible guest bookings based on checkout date.
+* Derived turnover bars are not written to Google Sheets.
+* Turnover bars align with booking bars and visually block reset days.
+* Turnover bars link to readiness where possible and show a compact readiness indicator.
+* Booking details remain centered modals.
+* Linked turnover readiness checklists can be updated from the centered Turnover / Readiness modal.
+* Turnover checklist writes are limited to the matched `Turnovers` row.
+* Checklist writes update only columns `H:Q`, plus calculated `F: Status`, optional `R: Issue Flag`, and optional `S: Notes`.
+* Save refreshes Sheet data and updates readiness indicators.
+* Missing app-managed linked Turnovers rows are created automatically from eligible Bookings.
+* Manually-created unmatched turnover rows remain protected from readiness writes unless they are linked to a derived turnover.
+* Managed turnover IDs use `TURN-{Booking ID}`.
+* Turnover sync updates booking-derived fields only: Booking ID, Guest Name, Checkout Date, Next Check-in, Source Status, and Last Synced.
+* Turnover sync preserves manual status, assignment, checklist, issue flag, and notes fields on existing rows.
+* Booking edit, delete, reorder, clear, and overwrite actions remain disabled or absent.
+* App remains desktop-first.
+* No mobile/PWA, email parsing, ICS parsing, booking edit/delete, task writes, expense writes, or hours writes have been added.
+
+## Current Visual Direction
+
+Preserve the current visual baseline:
+
+* Dark navy header
+* `STR Command Center` title
+* `Sheets Live` status badge
+* Compact KPI/status banner
+* Channel filters
+* Calendar/List toggle
+* Calendar-first layout
+* Month headers
+* Multi-day booking bars
+* Est. payout chips on booking bars
+* Derived gray turnover bars
+* Footer occupancy/payout summary
+* Centered booking detail modals
+
+Do not redesign the app unless specifically requested. Future work should refine and extend this design.
+
+## Data Source
+
+Primary backend is the Google Sheet:
+
+**STR Command Center - Phase 1 Tracker**
+
+Sheet ID:
+
+```text
+1jPp9nHjCHOE_Xo-KHjYtoOrLsPZkBiMkdhq_ywISlg8
+```
+
+Current app uses Google OAuth user credentials, not a service account key.
+
+OAuth now requests:
+
+```text
+https://www.googleapis.com/auth/spreadsheets
+```
+
+This is required for the booking append and turnover checklist update workflows.
+
+## Important Sheet Tabs
+
+The app expects these tabs:
+
+* `Bookings`
+* `Turnovers`
+* `Calendar Imports`
+* `Tasks`
+* `Reports`
+* `Settings`
+
+## Bookings Tab Mapping
+
+```text
+A: Booking ID
+B: Channel
+C: Guest Name
+D: Phone Number
+E: Check-in
+F: Checkout
+G: Nights
+H: Guest Count
+I: Pets
+J: Booking Status
+K: Gross Booking Revenue
+L: Cleaning Fee
+M: Additional Guest Fee
+N: Pet Fee
+O: Early Check-In Fee
+P: Late Checkout Fee
+Q: Platform Fee
+R: Est. Payout
+S: Payout Date
+T: Payment Status
+U: Notes
+V: Calendar UID
+W: Source Email Link
+X: Source
+Y: Reconciliation Status
+Z: Data Completeness
+AA: Last Calendar Sync
+AB: Last Email Sync
+AC: Conflict Notes
+```
+
+## Key Business Logic
+
+### Occupancy
+
+Occupancy remains checkout-exclusive:
+
+```text
+date >= checkIn && date < checkout
+```
+
+Checkout day does not count as a guest occupied night.
+
+### Revenue
+
+Estimated payout totals should use:
+
+```text
+Bookings!R: Est. Payout
+```
+
+Do not use gross booking revenue for estimated payout totals.
+
+If `Est. Payout` is blank, show `Not listed` at the booking level and treat as zero in monthly totals unless a future fallback rule is explicitly defined.
+
+### Derived Turnover Bars
+
+Derived turnover bars are visual-only.
+
+For each eligible booking:
+
+```text
+turnoverStart = booking.checkout
+turnoverEnd = booking.checkout + 1 day
+```
+
+Derived turnover bars:
+
+* appear after eligible guest bookings
+* visually block the reset day
+* link to readiness where possible
+* are not written to Google Sheets
+* do not count toward payout
+* do not count as guest occupied nights
+
+## Current Known Good Behavior
+
+* Cynthia Salisbury and Latasha McIntyre booking/turnover spacing has been balanced.
+* Turnover bars now sit visually with booking bars, not as separate lower task pills.
+* `TO` circle was removed.
+* Turnover bar uses a compact readiness indicator.
+* Calendar and footer use estimated payout language.
+* The app is stable as a read-only calendar foundation.
+
+## Known Next Steps
+
+### v0.4 - Booking Details + Related Records Validation
+
+Focus:
+
+1. Validate booking details modal against real Sheet data.
+2. Confirm related Turnovers display correctly.
+3. Confirm related Tasks display correctly.
+4. Confirm related Calendar Imports and reconciliation fields display correctly.
+5. Ensure empty fields show `Not listed`, not invented values.
+6. Confirm no demo/PMS/Tahoe/generated data remains.
+7. Confirm calendar and list view use the same booking set.
+8. Confirm month header and footer payout totals match.
+9. Confirm current stay, next stay, arrival countdown, and readiness logic work with live data.
+
+Do not add write actions in v0.4 unless the validation pass is complete.
+
+### v0.5 - Turnover Checklist Updates
+
+First write feature is turnover checklist updates.
+
+Why this first:
+
+* Operationally useful
+* Lower risk than editing bookings
+* Already connected to turnover bars
+* Easy to validate against the `Turnovers` tab
+* Creates the foundation for readiness tracking
+
+Implemented turnover write scope:
+
+* Allow checking/unchecking turnover checklist items.
+* Write updates back to the `Turnovers` tab only.
+* Update `F: Status` from readiness state:
+
+  * `Not Started`
+  * `In Progress`
+  * `Complete`
+  * `Blocked`
+
+* Optionally update `R: Issue Flag` and `S: Notes`.
+* Preserve booking rows.
+* Do not add booking write actions.
+* Keep all writes explicit and confirmed.
+* Do not create new turnover rows.
+* Do not write derived turnover bars to Sheets.
+
+v0.5 summary:
+
+* Added first Google Sheets write workflow.
+* Turnover checklist items can be updated from the app.
+* Writes are limited to linked Turnovers rows.
+* Added app-managed Turnovers generation from eligible Bookings.
+* Missing managed turnovers are created with `TURN-{Booking ID}` and default status `Scheduled`.
+* Existing managed turnovers preserve manual fields while booking-derived fields sync from Bookings.
+* Booking rows remain read-only.
+* Derived turnover bars remain visual-only.
+* Readiness indicators update after save.
+* App remains desktop-first.
+* No booking/task/expense/hour write workflows added yet.
+
+### Later Write Actions
+
+After turnover writes and append-only guest booking creation:
+
+1. Add task creation/update.
+2. Add hours logging.
+3. Add expense logging.
+4. Add owner/maintenance block creation.
+5. Add booking edit workflow.
+6. Add booking delete/cancel workflow.
+7. Add calendar import / ICS processing.
+8. Add email parsing.
+9. Add mobile/PWA.
+
+## Recommended Next Chat Starting Prompt
+
+Use this prompt to continue in a new chat:
+
+```text
+We are continuing work on my STR Command Center app.
+
+Current version is v0.7 - Append-Only Guest Booking Creation.
+
+The app is a desktop-first STR calendar connected to Google Sheets through Google OAuth. It renders live bookings, uses Est. Payout for booking chips and monthly payout totals, keeps occupancy checkout-exclusive, and creates visual-only derived turnover bars after bookings. Manual/Direct, Airbnb, and VRBO guest bookings can be created through an append-only Bookings row workflow. Linked turnover records are generated automatically from eligible Bookings rows using TURN-{Booking ID}. Linked turnover checklists can be updated back to the Turnovers tab only.
+
+The current baseline includes automatic turnover sync, editable readiness from the turnover modal and top status banner, Final Ready Confirmed as a 100% shortcut, 10-segment readiness progress in the banner, gray turnover bars with green/yellow readiness indicators, Central Time property status logic, and clamped hover summaries that should stay above month banners and screen edges.
+
+The visual baseline should be preserved: dark navy header, Sheets Live badge, compact KPI banner, calendar-first layout, channel filters, centered modals, booking bars with payout chips, and gray turnover bars.
+
+Next milestone should build from this v0.7 baseline after offline production workflow testing.
+
+Please preserve the current visual baseline and keep booking edit/delete, owner/maintenance block creation, task, expense, and hour writes out of scope unless explicitly requested. The only Booking write currently allowed is append-only guest booking creation for Manual/Direct, Airbnb, and VRBO.
+```
+
+## Do Not Do Yet
+
+Do not add these until explicitly requested:
+
+* Booking edit/delete/reorder/overwrite workflows
+* Owner/maintenance block creation
+* Expense writes
+* Hours writes
+* Task writes
+* ICS parsing
+* Email parsing
+* Guest messaging
+* Mobile/PWA
+* Native macOS/iOS app
+* Firebase/Firestore/Supabase
+* Multi-property support
