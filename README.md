@@ -1,11 +1,31 @@
-<div align="center">
+# STR Command Center
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Desktop-first short-term rental calendar connected to Google Sheets through Google OAuth.
 
-  <h1>Built with AI Studio</h2>
+Current version: **v0.7 - Append-Only Guest Booking Creation**
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Current Scope
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+The app renders live Sheet-backed bookings, estimated payout chips/totals, checkout-exclusive occupancy, visual-only derived turnover bars, and linked turnover readiness checklists.
 
-</div>
+The only allowed write workflows are:
+
+* append-only guest booking creation for Manual/Direct, Airbnb, and VRBO into `Bookings!A:AC`
+* linked Turnovers checklist readiness updates
+* app-managed Turnovers sync from eligible Bookings rows using `TURN-{Booking ID}`
+* Google Sheets auth disconnect
+
+Booking edit/delete, owner/maintenance block creation, task, expense, hour, calendar import, and derived turnover bar writes remain out of scope.
+
+## Run Locally
+
+Prerequisites: Node.js.
+
+1. Install dependencies:
+   `npm install`
+2. Configure Google OAuth and Sheet environment values:
+   `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and optionally `GOOGLE_SHEET_ID`
+3. Run the app:
+   `npm run dev`
+
+The default Sheet ID is the documented production tracker fallback in `server.ts`.

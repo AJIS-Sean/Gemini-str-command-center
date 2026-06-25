@@ -1,0 +1,540 @@
+import React, { useState, useEffect } from 'react';
+import { Booking, Turnover, CalendarImport, Task, SheetSettings, SheetWarning, SheetsDataResponse, DerivedTurnover, ChannelFilter, TurnoverChecklistPatch } from './types';
+import TopNav from './components/TopNav';
+import StatusBanner from './components/StatusBanner';
+import CalendarControls from './components/CalendarControls';
+import CalendarGrid from './components/CalendarGrid';
+import Footer from './components/Footer';
+import BookingDetailsModal from './components/BookingDetailsModal';
+import SettingsModal from './components/SettingsModal';
+import TurnoverReadinessModal from './components/TurnoverReadinessModal';
+import AddManualBookingModal from './components/AddManualBookingModal';
+import { ShieldAlert, Search, Loader2, RefreshCw, Database, AlertTriangle } from 'lucide-react';
+import { formatCurrency, isRevenueEligibleBooking } from './bookingMetrics';
+import { nightsBetween } from './dateUtils';
+import { matchesBookingControls } from './bookingFilters';
+import { BookingCreateInput } from './bookingCreation';
+
+export default function App() {
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [turnovers, setTurnovers] = useState<Turnover[]>([]);
+  const [calendarImports, setCalendarImports] = useState<CalendarImport[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [settings, setSettings] = useState<SheetSettings>({ propertyName: "STR Command Center" });
+  const [warnings, setWarnings] = useState<SheetWarning[]>([]);
+  const [loadedAt, setLoadedAt] = useState<string | null>(null);
+
+  // Data Loading states
+  const [isLoading, setIsLoading] = useState(true);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [sheetErrorCode, setSheetErrorCode] = useState<string | null>(null);
+  const [usingLiveData, setUsingLiveData] = useState(false);
+  const [hasWriteScope, setHasWriteScope] = useState<boolean | null>(null);
+  const [appMessage, setAppMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<ChannelFilter>('all');
+  const [viewFormat, setViewFormat] = useState<'calendar' | 'list'>('calendar');
+  
+  // Modals state
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showAddBookingModal, setShowAddBookingModal] = useState(false);
+  const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [selectedTurnover, setSelectedTurnover] = useState<DerivedTurnover | null>(null);
+
+  // Layout resolution tracking
+  const [isDesktopSize, setIsDesktopSize] = useState(true);
+
+  const todayDate = new Date();
+  todayDate.setHours(0, 0, 0, 0);
+
+  // Load spreadsheet data on start
+  async function loadAuthStatus() {
+    try {
+      const response = await fetch('/api/auth/status');
+      const data = await response.json().catch(() => null) as { hasWriteScope?: boolean } | null;
+      setHasWriteScope(data?.hasWriteScope === true);
+    } catch {
+      setHasWriteScope(false);
+    }
+  }
+
+  async function loadSheetsData(options: { silent?: boolean } = {}) {
+    const silent = options.silent === true;
+    if (!silent) {
+      setIsLoading(true);
+    }
+    try {
+      loadAuthStatus();
+      const response = await fetch('/api/data');
+      const data = await response.json().catch(() => null) as Partial<SheetsDataResponse> | null;
+      if (response.status === 401) {
+        setUsingLiveData(false);
+        setSheetError(data?.error || "Google Sheets authentication required.");
+        setSheetErrorCode(data?.code || "AUTH_REQUIRED");
+        setBookings([]);
+        setTurnovers([]);
+        setCalendarImports([]);
+        setTasks([]);
+        setWarnings(data?.warnings || []);
+        return;
+      }
+      if (!response.ok) {
+        const message = data?.error || `Server returned status ${response.status}`;
+        const error = new Error(message) as Error & { code?: string; warnings?: SheetWarning[] };
+        error.code = data?.code;
+        error.warnings = data?.warnings;
+        throw error;
+      }
+      if (data.success) {
+        setBookings(data.bookings || []);
+        setTurnovers(data.turnovers || []);
+        setCalendarImports(data.calendarImports || []);
+        setTasks(data.tasks || []);
+        if (data.settings) {
+          setSettings(data.settings);
+        }
+        setWarnings(data.warnings || []);
+        setLoadedAt(data.loadedAt || new Date().toISOString());
+        setUsingLiveData(true);
+        setSheetError(null);
+        setSheetErrorCode(null);
+        loadAuthStatus();
+      } else {
+        setSheetError(data.error || "Sheets parsing error.");
+        setSheetErrorCode(data.code || "SHEETS_LOAD_FAILED");
+        setUsingLiveData(false);
+        setBookings([]);
+        setTurnovers([]);
+        setCalendarImports([]);
+        setTasks([]);
+        setWarnings(data.warnings || []);
+        loadAuthStatus();
+      }
+    } catch (err: any) {
+      console.warn("Could not fetch Google Sheets data.", err);
+      setSheetError(err.message || "Failed to contact local sheets proxy.");
+      setSheetErrorCode(err.code || "SHEETS_LOAD_FAILED");
+      setUsingLiveData(false);
+      setBookings([]);
+      setTurnovers([]);
+      setCalendarImports([]);
+      setTasks([]);
+      setWarnings(err.warnings || []);
+      loadAuthStatus();
+    } finally {
+      if (!silent) {
+        setIsLoading(false);
+      }
+    }
+  }
+
+  // Listen for login success from children popups like callback handles
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      const origin = event.origin;
+      if (!origin.endsWith('.run.app') && !origin.includes('localhost')) {
+        return;
+      }
+      if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
+        loadSheetsData();
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, []);
+
+  useEffect(() => {
+    loadSheetsData();
+  }, []);
+
+  useEffect(() => {
+    const refreshInterval = window.setInterval(() => {
+      if (!usingLiveData || document.hidden || showSettingsModal || showAddBookingModal || selectedBooking || selectedTurnover) {
+        return;
+      }
+      loadSheetsData({ silent: true });
+    }, 30000);
+
+    return () => window.clearInterval(refreshInterval);
+  }, [usingLiveData, showSettingsModal, showAddBookingModal, selectedBooking, selectedTurnover]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsDesktopSize(window.innerWidth >= 1024);
+    };
+    handleResize(); // run once
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Automatic scrolling on mount so today's week has focus
+  useEffect(() => {
+    if (viewFormat === 'calendar') {
+      setTimeout(() => {
+        const todayWeekRow = document.getElementById('str-today-week');
+        if (todayWeekRow) {
+          todayWeekRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 500);
+    }
+  }, [viewFormat, isLoading]);
+
+  const handleResetData = () => {
+    loadSheetsData();
+  };
+
+  const handleSaveTurnoverChecklist = async (payload: TurnoverChecklistPatch) => {
+    const response = await fetch(`/api/turnovers/${encodeURIComponent(payload.expectedTurnoverId)}/checklist`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable turnover checklist updates.'
+        : 'Could not save the turnover checklist.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setSelectedTurnover(null);
+    setAppMessage({ type: 'success', text: 'Turnover checklist saved.' });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleCreateManualBooking = async (payload: BookingCreateInput) => {
+    const response = await fetch('/api/bookings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const responseText = await response.text();
+    let result: { success?: boolean; error?: string; code?: string; bookingId?: string } | null = null;
+    try {
+      result = responseText ? JSON.parse(responseText) : null;
+    } catch {
+      result = null;
+    }
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable booking creation.'
+        : response.status === 404
+          ? 'Booking creation is not available until the app server is restarted.'
+          : responseText && responseText.trim().startsWith('<')
+            ? 'Booking creation is not available from the running app server. Restart the app server and try again.'
+            : 'Could not add the booking.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setShowAddBookingModal(false);
+    setAppMessage({ type: 'success', text: `Booking added${result.bookingId ? `: ${result.bookingId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  // Filter lists for the List text tab view fallback
+  const filteredListBookings = bookings.filter((b) => matchesBookingControls(b, activeTab, searchQuery));
+
+  return (
+    <div className="flex flex-col h-screen overflow-hidden bg-white text-[#1a1a2e] font-sans">
+      
+      {/* 1024px Screen Resolution Optimization Alert Header Banner */}
+      {!isDesktopSize && (
+        <div className="bg-[#e8c97a] text-[#5a3e00] px-4 py-2 flex items-center justify-between text-xs font-semibold gap-3 z-50 shadow-sm shrink-0">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-[#c47a3a] flex-shrink-0" />
+            <span>
+              <strong>STR Command Center</strong> is desktop-optimized (1024px+). Some features may look better on a wider viewport.
+            </span>
+          </div>
+          <button 
+            onClick={() => setIsDesktopSize(true)} 
+            className="bg-black/10 hover:bg-black/20 text-[#5a3e00] font-bold px-2 py-0.5 rounded cursor-pointer"
+            title="Dismiss temporary notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* ZONE 1: Navy App navigation header bar */}
+      <TopNav 
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        onOpenSettings={() => setShowSettingsModal(true)}
+        usingLiveData={usingLiveData}
+        sheetError={sheetError}
+        propertyName={settings.propertyName || "STR Command Center"}
+      />
+
+      {/* Warning banner when Google Sheets data is unavailable */}
+      {!usingLiveData && !isLoading && (
+        <div className="bg-amber-50 border-b border-amber-200 px-5 py-2 flex items-center justify-between gap-4 z-20 shrink-0 text-xs">
+          <div className="flex items-center gap-2 text-amber-800">
+            <ShieldAlert className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <span>
+              <strong>Google Sheet unavailable:</strong> Reservation data is hidden until the Sheet connection is restored. {sheetErrorCode ? `(${sheetErrorCode}) ` : ''}{sheetError || "No data source is connected."}
+            </span>
+          </div>
+          <button 
+            onClick={handleResetData} 
+            className="text-amber-900 hover:text-black font-bold uppercase text-[9px] tracking-wider bg-amber-200/50 hover:bg-amber-200 px-2.5 py-1 rounded transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {warnings.length > 0 && !isLoading && (
+        <div className="bg-[#fff8e6] border-b border-[#f0d48a] px-5 py-2 flex items-center justify-between gap-4 z-20 shrink-0 text-xs">
+          <div className="flex items-center gap-2 text-[#7a5600] min-w-0">
+            <AlertTriangle className="w-4 h-4 text-[#c47a3a] flex-shrink-0" />
+            <span className="truncate">
+              <strong>Sheet warnings:</strong> {warnings.slice(0, 2).map(w => `${w.tab}: ${w.message}`).join(' · ')}
+              {warnings.length > 2 ? ` · ${warnings.length - 2} more` : ''}
+            </span>
+          </div>
+          <button onClick={() => setShowSettingsModal(true)} className="text-[#7a5600] hover:text-black font-bold uppercase text-[9px] tracking-wider bg-[#f1dfaa]/60 hover:bg-[#f1dfaa] px-2.5 py-1 rounded transition-colors">
+            Review
+          </button>
+        </div>
+      )}
+
+      {appMessage && (
+        <div className={`border-b px-5 py-2 flex items-center justify-between gap-4 z-20 shrink-0 text-xs ${
+          appMessage.type === 'success'
+            ? 'bg-[#f0fbf5] border-[#bfe7cf] text-[#2d7e5c]'
+            : 'bg-[#fff5f5] border-[#ffc9c9] text-[#ff6b6b]'
+        }`}>
+          <span className="font-bold">{appMessage.text}</span>
+          <button onClick={() => setAppMessage(null)} className="font-black px-2">Dismiss</button>
+        </div>
+      )}
+
+      {/* ZONE 2: High fidelity stay banners and checklists */}
+      <StatusBanner 
+        bookings={bookings}
+        todayDate={todayDate}
+        turnovers={turnovers}
+        tasks={tasks}
+        calendarImports={calendarImports}
+        settings={settings}
+        canWriteTurnovers={hasWriteScope === true}
+        onTurnoverClick={setSelectedTurnover}
+      />
+
+      {/* ZONE 3: Segmented filtering tabs, view toggle controls */}
+      <CalendarControls 
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        viewFormat={viewFormat}
+        onViewFormatChange={setViewFormat}
+        onRefreshClick={handleResetData}
+        onAddBookingClick={() => setShowAddBookingModal(true)}
+        isRefreshing={isLoading}
+        readOnly
+        canCreateBookings={usingLiveData && hasWriteScope === true}
+      />
+
+      {/* Secondary layout day-header labels (Sun - Sat) */}
+      {viewFormat === 'calendar' && (
+        <div className="flex-shrink-0 grid grid-cols-7 bg-[#f8f9ff] border-b border-[#eef0f8] py-1 shadow-xs select-none">
+          {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((day) => (
+            <span 
+              key={day} 
+              className="text-center text-[10px] font-bold text-[#9aa0c8] tracking-wider py-1 font-mono"
+            >
+              {day}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Body Area */}
+      <div className="flex-1 relative overflow-hidden min-h-0 bg-[#fafafa]">
+        {isLoading ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/80 backdrop-blur-xs z-50">
+            <Loader2 className="w-8 h-8 text-[#4263eb] animate-spin" />
+            <span className="text-xs font-bold text-[#7080b0] tracking-wide uppercase font-mono">Loading data source...</span>
+          </div>
+        ) : viewFormat === 'calendar' ? (
+          /* ZONE 4 + 5: Multiweek scrollable visual calendar command grid */
+          <CalendarGrid 
+            bookings={bookings}
+            turnovers={turnovers}
+            searchQuery={searchQuery}
+            activeTab={activeTab}
+            todayDate={todayDate}
+            settings={settings}
+            onBookingClick={setSelectedBooking}
+            onTurnoverClick={setSelectedTurnover}
+          />
+        ) : (
+          /* Clean fully functional alternate List View table with live status actions */
+          <div className="absolute inset-0 p-6 overflow-y-auto bg-[#fafafa]">
+            <div className="max-w-4xl mx-auto bg-white rounded-xl shadow-xs border border-[#eef0f8] overflow-hidden">
+              <div className="bg-[#1a1d2e] px-6 py-4 flex justify-between items-center text-white">
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-wider">Reservation List</h3>
+                  <p className="text-[10px] text-[#8a90a6] mt-0.5 font-medium">Booking records sorted by check-in date</p>
+                </div>
+                <div className="text-[11px] bg-[#4263eb] text-white px-3 py-1 rounded-full font-bold">
+                  {filteredListBookings.length} bookings found
+                </div>
+              </div>
+
+              {filteredListBookings.length === 0 ? (
+                <div className="p-12 text-center text-[#8a90a6]">
+                  <Search className="w-10 h-10 mx-auto text-[#c5cae9] mb-3" />
+                  <p className="text-sm font-bold">No active reservations match your selected parameters.</p>
+                  <p className="text-xs mt-1">Try resetting filters or searching with different keyphrases.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto text-[11px]">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#f8f9ff] text-[#9aa0c8] uppercase font-bold border-b border-[#eef0f8]">
+                        <th className="p-4 py-3">Guest / Action</th>
+                        <th className="p-4 py-3">Channel</th>
+                        <th className="p-4 py-3">Dates</th>
+                        <th className="p-4 py-3">Nights</th>
+                        <th className="p-4 py-3 text-center">Party Class</th>
+                        <th className="p-4 py-3 text-right">Est. Payout</th>
+                        <th className="p-4 py-3 text-right">Operations</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#eef0f8] text-[#1a1a2e] font-medium">
+                      {filteredListBookings.map((bk) => {
+                        const nightsCount = bk.nights || nightsBetween(bk.start, bk.end);
+                        const showEstimatedPayout = isRevenueEligibleBooking(bk) && bk.estPayout !== undefined;
+                        return (
+                          <tr key={bk.id} className="hover:bg-gray-50/70 transition-colors">
+                            <td className="p-4 py-3.5">
+                              <span 
+                                onClick={() => setSelectedBooking(bk)}
+                                className="font-bold hover:text-[#4263eb] hover:underline cursor-pointer"
+                              >
+                                {bk.guest}
+                              </span>
+                              {bk.notes && (
+                                <p className="text-[10px] text-[#8a90a6] truncate font-medium max-w-[200px] italic mt-0.5">
+                                  “{bk.notes}”
+                                </p>
+                              )}
+                            </td>
+                            <td className="p-4 py-3.5 select-none">
+                              <span className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded tracking-wider border ${
+                                bk.source === 'airbnb' ? 'bg-[#ffdcdc] text-[#ff6b6b] border-[#ff6b6b]' :
+                                bk.source === 'vrbo' ? 'bg-[#e0e8ff] text-[#5c7cfa] border-[#5c7cfa]' :
+                                bk.source === 'blocked' ? 'bg-gray-150 text-[#888] border-gray-400' :
+                                'bg-[#fff4d1] text-[#c47a3a] border-[#e8c97a]'
+                              }`}>
+                                {bk.source === 'unknown' ? 'unknown' : bk.source}
+                              </span>
+                            </td>
+                            <td className="p-4 py-3.5 font-mono text-[#1a1a2e]">
+                              {bk.start} → {bk.end}
+                            </td>
+                            <td className="p-4 py-3.5 font-bold">{nightsCount}n</td>
+                            <td className="p-4 py-3.5 text-center text-[#555]">
+                              {bk.source !== 'blocked' ? (
+                                <span>{bk.guests > 0 ? `${bk.guests} g` : 'Not listed'} {bk.pets > 0 ? `· ${bk.pets}p` : ''}</span>
+                              ) : (
+                                <span className="text-[#8a90a6] font-semibold uppercase text-[10px]">Maintenance</span>
+                              )}
+                            </td>
+                            <td className="p-4 py-3.5 text-right font-bold text-[#4263eb]">
+                              {showEstimatedPayout ? formatCurrency(bk.estPayout || 0) : <span className="text-[#b0b4c8]">—</span>}
+                            </td>
+                            <td className="p-4 py-3.5 text-right select-none">
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  onClick={() => setSelectedBooking(bk)}
+                                  className="px-2.5 py-1 bg-[#f0f2f8] hover:bg-[#e4e8f5] rounded-md font-bold text-[#6070b0] cursor-pointer"
+                                  title="Inspect Details"
+                                >
+                                  Inspect
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!isLoading && !usingLiveData && (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#fafafa]">
+            <div className="bg-white border border-[#eef0f8] rounded-xl shadow-sm max-w-md mx-4 p-6 text-center">
+              <Database className="w-10 h-10 text-[#4263eb] mx-auto mb-3" />
+              <h3 className="text-sm font-black text-[#1a1a2e] uppercase tracking-wider">Connect Google Sheets</h3>
+              <p className="text-xs text-[#7080b0] mt-2 leading-relaxed">
+                No reservation records are shown without a successful connection to the STR Command Center Sheet.
+              </p>
+              <div className="mt-4 flex justify-center gap-2">
+                <button onClick={() => setShowSettingsModal(true)} className="px-4 py-2 bg-[#4263eb] hover:bg-[#3b5bdb] text-white rounded-lg text-xs font-bold">
+                  Connection Settings
+                </button>
+                <button onClick={handleResetData} className="px-4 py-2 border border-[#d4dcf8] bg-[#f8f9ff] hover:bg-[#eef1ff] text-[#4263eb] rounded-lg text-xs font-bold flex items-center gap-1.5">
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Retry
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ZONE 6: Base footer occupancy rates percentages tracker and color legends */}
+      <Footer 
+        bookings={bookings}
+        todayDate={todayDate}
+      />
+
+      {selectedBooking && (
+        <BookingDetailsModal 
+          booking={selectedBooking}
+          turnovers={turnovers}
+          tasks={tasks}
+          calendarImports={calendarImports}
+          onClose={() => setSelectedBooking(null)}
+        />
+      )}
+
+      {selectedTurnover && (
+        <TurnoverReadinessModal
+          turnover={selectedTurnover}
+          canWriteTurnovers={hasWriteScope === true}
+          writeScopeKnown={hasWriteScope !== null}
+          onSave={handleSaveTurnoverChecklist}
+          onClose={() => setSelectedTurnover(null)}
+        />
+      )}
+
+      {showAddBookingModal && (
+        <AddManualBookingModal
+          bookings={bookings}
+          canWriteBookings={usingLiveData && hasWriteScope === true}
+          onSave={handleCreateManualBooking}
+          onClose={() => setShowAddBookingModal(false)}
+        />
+      )}
+
+      {/* MODAL 3: Host Settings Config */}
+      {showSettingsModal && (
+        <SettingsModal 
+          onClose={() => setShowSettingsModal(false)}
+          settings={settings}
+          warnings={warnings}
+          loadedAt={loadedAt}
+          onRefresh={handleResetData}
+        />
+      )}
+    </div>
+  );
+}
