@@ -10,7 +10,7 @@ The app renders live Sheet-backed bookings, estimated payout chips/totals, check
 
 The only allowed write workflows are:
 
-* append-only guest booking creation for Manual/Direct, Airbnb, and VRBO into `Bookings!A:AC`
+* append-only guest booking creation for Manual/Direct, Airbnb, and VRBO into `Bookings!A:U`
 * linked Turnovers checklist readiness updates
 * app-managed Turnovers sync from eligible Bookings rows using `TURN-{Booking ID}`
 * Google Sheets auth disconnect
