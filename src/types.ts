@@ -120,6 +120,33 @@ export interface Task {
   notes: string; // Col M
 }
 
+export interface HourEntry {
+  entryId: string; // Col A
+  date: string; // Col B
+  person: string; // Col C
+  category: string; // Col D
+  hours?: number; // Col E
+  relatedBookingId: string; // Col F
+  relatedTaskId: string; // Col G
+  description: string; // Col H
+  notes: string; // Col I
+  rowIndex?: number;
+}
+
+export interface ExpenseEntry {
+  expenseId: string; // Col A
+  date: string; // Col B
+  vendor: string; // Col C
+  category: string; // Col D
+  amount?: number; // Col E
+  paymentMethod: string; // Col F
+  relatedBookingId: string; // Col G
+  receiptLink: string; // Col H
+  taxCategory: string; // Col I
+  notes: string; // Col J
+  rowIndex?: number;
+}
+
 export interface SheetWarning {
   tab: string;
   code: string;
@@ -138,6 +165,8 @@ export interface SheetsDataResponse {
   turnovers: Turnover[];
   calendarImports: CalendarImport[];
   tasks: Task[];
+  hours: HourEntry[];
+  expenses: ExpenseEntry[];
   settings: SheetSettings;
   warnings: SheetWarning[];
   loadedAt: string;

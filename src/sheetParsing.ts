@@ -1,4 +1,4 @@
-import { Booking, BookingSource, CalendarImport, SheetSettings, SheetWarning, Task, Turnover } from './types';
+import { Booking, BookingSource, CalendarImport, ExpenseEntry, HourEntry, SheetSettings, SheetWarning, Task, Turnover } from './types';
 
 export function valAt(row: string[], idx: number, fallback = ''): string {
   return row && row[idx] !== undefined && row[idx] !== null ? String(row[idx]).trim() : fallback;
@@ -212,6 +212,39 @@ export function parseTaskRow(row: string[], idx: number): Task {
     blocksGuestReadiness: parseBoolean(valAt(row, 10)),
     completedDate: normalizeSheetDate(valAt(row, 11)),
     notes: valAt(row, 12)
+  };
+}
+
+export function parseHourRow(row: string[], idx: number): HourEntry {
+  const hoursText = valAt(row, 4).replace(/,/g, '');
+  const hours = hoursText ? Number(hoursText) : undefined;
+  return {
+    entryId: valAt(row, 0, `hours-row-${idx + 2}`),
+    date: normalizeSheetDate(valAt(row, 1)),
+    person: valAt(row, 2),
+    category: valAt(row, 3),
+    hours: Number.isFinite(hours) ? hours : undefined,
+    relatedBookingId: valAt(row, 5),
+    relatedTaskId: valAt(row, 6),
+    description: valAt(row, 7),
+    notes: valAt(row, 8),
+    rowIndex: idx + 2
+  };
+}
+
+export function parseExpenseRow(row: string[], idx: number): ExpenseEntry {
+  return {
+    expenseId: valAt(row, 0, `expense-row-${idx + 2}`),
+    date: normalizeSheetDate(valAt(row, 1)),
+    vendor: valAt(row, 2),
+    category: valAt(row, 3),
+    amount: parseCurrency(valAt(row, 4)),
+    paymentMethod: valAt(row, 5),
+    relatedBookingId: valAt(row, 6),
+    receiptLink: valAt(row, 7),
+    taxCategory: valAt(row, 8),
+    notes: valAt(row, 9),
+    rowIndex: idx + 2
   };
 }
 

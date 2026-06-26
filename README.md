@@ -2,19 +2,28 @@
 
 Desktop-first short-term rental calendar connected to Google Sheets through Google OAuth.
 
-Current version: **v0.7.1 - Booking Create/Edit Guardrails**
+Current version: **v0.8.2 - Expense Edit/Delete**
 
 ## Current Scope
 
-The app renders live Sheet-backed bookings, estimated payout chips/totals, checkout-exclusive occupancy, visual-only derived turnover bars, and linked turnover readiness checklists.
+The app renders live Sheet-backed bookings, estimated payout chips/totals, checkout-exclusive occupancy, visual-only derived turnover bars, linked turnover readiness checklists, owner/operator hours, and STR expense records.
 
 The allowed write workflows are:
 
 * Direct/Manual booking creation into `Bookings!A:U`
 * guarded booking edits using precise cell updates
+* append-only Hours logging into `Hours!A:I`
+* Expense logging, editing, and deleting in the `Expenses` tab, leaving Tax Category derived in the sheet
 * linked Turnovers checklist readiness updates
 * app-managed Turnovers sync from eligible Bookings rows using `TURN-{Booking ID}`
 * Google Sheets auth disconnect
+
+Operational pages are available for:
+
+* Hours from the `Hours` tab
+* Expenses from the `Expenses` tab
+
+Hours add modals append new rows only. Expenses support add, edit, and delete while leaving derived Tax Category untouched.
 
 Booking guardrails:
 

@@ -134,6 +134,83 @@ Key outcomes:
 
 Result: The calendar remains familiar, but operational signals are clearer and easier to scan.
 
+### v0.8.2 - Expense Edit/Delete
+
+v0.8.2 streamlines the Expenses page and adds focused edit/delete support for expense rows.
+
+Key outcomes:
+
+* Expenses page summary now keeps only monthly and yearly expense totals.
+* Expenses filters are compacted into a single-row control strip on desktop.
+* Expense rows can be edited with precise updates to columns `B:H` and `J`.
+* Expense ID in column `A` and derived Tax Category in column `I` are not edited by the app.
+* Expense rows can be deleted by removing the matched `Expenses` row after lookup by Expense ID.
+* Add Expense still writes app-entered values to `Expenses!A:H` and writes Notes directly to `J` when present.
+
+### v0.8.1 - Hours and Expense Logging
+
+v0.8.1 enabled append-only write support for the Hours and Expenses pages.
+
+Key outcomes:
+
+* Added `POST /api/hours`.
+* Added `POST /api/expenses`.
+* Hours entries append only to `Hours!A:I`.
+* Expense entries append only to `Expenses!A:H`, with Notes written directly to column `J` when present.
+* The app does not write Tax Category; column `I` is reserved for spreadsheet-derived values.
+* Existing Hours and Expenses rows are not edited, deleted, cleared, or overwritten.
+* Hours entries validate date, person, category, and positive decimal hours.
+* Expense entries validate date, vendor, category, positive amount, and payment method.
+* Add Hours and Add Expense modals now save when Google Sheets write scope is available.
+* Save success refreshes Sheet data and returns the generated entry ID.
+* Reconnect messaging is shown when write scope is unavailable.
+
+### v0.8 - Hours and Expense Pages
+
+v0.8 adds read-only operational pages for owner/operator participation hours and STR expenses.
+
+Key outcomes:
+
+* Added compact header navigation routes for Calendar, Tasks, Hours, Expenses, and Reports.
+* Added `/hours` page backed by the `Hours` tab.
+* Added `/expenses` page backed by the `Expenses` tab.
+* Hours page shows monthly/yearly totals, Sean and Anneza month totals, most common category, filters, and a clean hours table.
+* Expenses page shows monthly/yearly totals, largest monthly expense, most common category, filters, receipt links, and a clean expense table.
+* Empty fields display as `Not listed`.
+* Decimal hours such as `0.25`, `0.5`, and `1.25` are supported for display and summaries.
+* Expense amounts format as currency.
+* Add Hours and Add Expense modals were design-ready, but save was disabled with write-support-coming-next notes.
+* No Hours or Expenses write workflow was added in this phase.
+
+Hours tab mapping:
+
+```text
+A: Entry ID
+B: Date
+C: Person
+D: Category
+E: Hours
+F: Related Booking ID
+G: Related Task ID
+H: Description
+I: Notes
+```
+
+Expenses tab mapping:
+
+```text
+A: Expense ID
+B: Date
+C: Vendor
+D: Category
+E: Amount
+F: Payment Method
+G: Related Booking ID
+H: Receipt Link
+I: Tax Category (spreadsheet-derived, not app-written)
+J: Notes
+```
+
 ### v0.7.1 - Booking Create/Edit Guardrails
 
 v0.7.1 tightens booking writes before Hours and Expenses work begins.
@@ -179,29 +256,34 @@ The app now supports:
 
 * Live Google Sheets connection.
 * Calendar-first STR command center layout.
+* Compact header navigation for Calendar, Tasks, Hours, Expenses, Reports, and Settings.
 * Booking/list consistency.
 * Sheet-backed booking details.
 * Linked turnover records.
 * Automatic turnover generation from eligible bookings.
 * Direct/Manual booking creation.
 * Guarded booking edits for Direct, Airbnb, and VRBO records.
+* Append-only Hours logging.
+* Expense add/edit/delete support with protected derived Tax Category.
 * Controlled turnover checklist writes.
 * Readiness updates from calendar bars and the status banner.
 * Time-aware property status in Central Time.
 * Payout totals based on estimated payout.
+* Hours page from `Hours!A:I` with append-only add support.
+* Expenses page from `Expenses!A:J` with add/edit/delete support that leaves derived Tax Category untouched.
 * Read-only protection for existing bookings, tasks, expenses, hours, and calendar imports.
 
 The app remains desktop-first and operationally focused, with no unrelated write workflows added.
 
 ## Current Version
 
-**v0.7.1 - Booking Create/Edit Guardrails**
+**v0.8.2 - Expense Edit/Delete**
 
 ## Current State
 
-The app is now a desktop-first STR Command Center connected to the Google Sheet through Google OAuth, with controlled write workflows for Direct booking creation, guarded booking edits, app-managed turnover sync, and linked turnover checklist rows.
+The app is now a desktop-first STR Command Center connected to the Google Sheet through Google OAuth, with controlled write workflows for Direct booking creation, guarded booking edits, append-only Hours logging, expense add/edit/delete support, app-managed turnover sync, and linked turnover checklist rows.
 
-The current app should be treated as the v0.7.1 baseline. Task data, expenses, hours, calendar imports, formula/system booking columns, Booking IDs, and derived turnover bars remain protected from broad writes.
+The current app should be treated as the v0.8.2 baseline. Task data, calendar imports, formula/system booking columns, Booking IDs, derived turnover bars, existing Hours rows, and the derived Expense Tax Category column remain protected from broad writes.
 
 ## Current Capabilities
 
@@ -217,6 +299,7 @@ The current app should be treated as the v0.7.1 baseline. Task data, expenses, h
   * config-error
   * load-error
   * empty
+* Header navigation includes Calendar, Tasks, Hours, Expenses, Reports, and Settings.
 * Calendar renders live Sheet-backed bookings.
 * Direct/Manual guest bookings can be appended to the `Bookings` tab from the Add Direct Booking modal.
 * Airbnb and VRBO bookings are created outside the app through tracker/import workflows.
@@ -246,8 +329,14 @@ The current app should be treated as the v0.7.1 baseline. Task data, expenses, h
 * Turnover sync updates booking-derived fields only: Booking ID, Guest Name, Checkout Date, Next Check-in, Source Status, and Last Synced.
 * Turnover sync preserves manual status, assignment, checklist, issue flag, and notes fields on existing rows.
 * Booking delete, reorder, clear, and broad overwrite actions remain disabled or absent.
+* Hours page reads `Hours!A:I`, calculates compact summaries, filters entries, and displays hours rows.
+* Add Hours modal appends new rows to `Hours!A:I` when write scope is available.
+* Expenses page reads `Expenses!A:J`, calculates compact summaries, filters expenses, and displays receipt links where present.
+* Add Expense modal appends app-entered values to `Expenses!A:H` and writes Notes to `J` when write scope is available.
+* Expense rows can be edited with precise updates to `B:H` and `J`; Expense ID and derived Tax Category are not edited by the app.
+* Expense rows can be deleted by removing the matched `Expenses` row after lookup by Expense ID.
 * App remains desktop-first.
-* No mobile/PWA, email parsing, ICS parsing, booking edit/delete, task writes, expense writes, or hours writes have been added.
+* No mobile/PWA, email parsing, ICS parsing, booking delete, task writes, or hours edit/delete workflows have been added.
 
 ## Current Visual Direction
 
@@ -453,11 +542,11 @@ v0.5 summary:
 
 ### Later Write Actions
 
-After turnover writes and guarded Direct booking create/edit:
+After turnover writes, guarded Direct booking create/edit, append-only Hours logging, and expense add/edit/delete:
 
 1. Add task creation/update.
-2. Add hours logging.
-3. Add expense logging.
+2. Add hours edit/delete workflow if needed.
+3. Add expense reporting/reconciliation workflow if needed.
 4. Add owner/maintenance block creation.
 5. Add booking delete/cancel workflow.
 6. Add broader reconciliation/import review workflows.
@@ -472,17 +561,17 @@ Use this prompt to continue in a new chat:
 ```text
 We are continuing work on my STR Command Center app.
 
-Current version is v0.7.1 - Booking Create/Edit Guardrails.
+Current version is v0.8.2 - Expense Edit/Delete.
 
-The app is a desktop-first STR calendar connected to Google Sheets through Google OAuth. It renders live bookings, uses Est. Payout for booking chips and monthly payout totals, keeps occupancy checkout-exclusive, and creates visual-only derived turnover bars after bookings. Direct/Manual guest bookings can be created through an append-only `Bookings!A:U` workflow. Booking IDs are locked after creation. Direct bookings can be edited only in allowed input columns `B:U`, and Airbnb/VRBO bookings can be edited only in allowed input columns `C:U`. Booking create/edit flows never write formula/system columns `V:AC`. Linked turnover records are generated automatically from eligible Bookings rows using TURN-{Booking ID}. Linked turnover checklists can be updated back to the Turnovers tab only.
+The app is a desktop-first STR calendar connected to Google Sheets through Google OAuth. It renders live bookings, uses Est. Payout for booking chips and monthly payout totals, keeps occupancy checkout-exclusive, and creates visual-only derived turnover bars after bookings. Direct/Manual guest bookings can be created through an append-only `Bookings!A:U` workflow. Booking IDs are locked after creation. Direct bookings can be edited only in allowed input columns `B:U`, and Airbnb/VRBO bookings can be edited only in allowed input columns `C:U`. Booking create/edit flows never write formula/system columns `V:AC`. Linked turnover records are generated automatically from eligible Bookings rows using TURN-{Booking ID}. Linked turnover checklists can be updated back to the Turnovers tab only. Hours and Expenses pages read their Sheet tabs. Hours are append-only. Expenses support add/edit/delete while leaving the derived Tax Category column untouched.
 
 The current baseline includes automatic turnover sync, editable readiness from the turnover modal and top status banner, Final Ready Confirmed as a 100% shortcut, 10-segment readiness progress in the banner, gray turnover bars with green/yellow readiness indicators, Central Time property status logic, and clamped hover summaries that should stay above month banners and screen edges.
 
 The visual baseline should be preserved: dark navy header, Sheets Live badge, compact KPI banner, calendar-first layout, channel filters, centered modals, booking bars with payout chips, and gray turnover bars.
 
-Next milestone should build from this v0.7.1 baseline after offline production workflow testing.
+Next milestone should build from this v0.8.2 baseline after offline production workflow testing.
 
-Please preserve the current visual baseline and keep booking delete, owner/maintenance block creation, task, expense, and hour writes out of scope unless explicitly requested. Booking writes are limited to Direct booking creation, safe input-field edits, and protected precise cell updates.
+Please preserve the current visual baseline and keep booking delete, owner/maintenance block creation, task writes, and Hours edit/delete workflows out of scope unless explicitly requested. Booking writes are limited to Direct booking creation, safe input-field edits, and protected precise cell updates. Hours writes are append-only. Expense writes are limited to add/edit/delete on the Expenses tab, with Tax Category left to spreadsheet formulas.
 ```
 
 ## Do Not Do Yet

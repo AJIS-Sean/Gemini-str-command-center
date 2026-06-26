@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { matchesBookingControls } from './bookingFilters';
 import { monthlyEstimatedPayout } from './bookingMetrics';
 import { findRelatedCalendarImports, findRelatedTasks, findRelatedTurnovers } from './relatedRecords';
-import { parseBookingRow, parseCurrency, parseTaskRow, parseTurnoverRow } from './sheetParsing';
+import { parseBookingRow, parseCurrency, parseExpenseRow, parseHourRow, parseTaskRow, parseTurnoverRow } from './sheetParsing';
 import { Booking, CalendarImport } from './types';
 import { evaluatePropertyStatus, evaluateTurnoverPill } from './statusDecision';
 import { calculateTurnoverStatus, findMatchingTurnover } from './turnoverUtils';
 import { detectBookingEditSource, generateBookingId, generateManualBookingId, validateBookingCreateInput, validateBookingEditInput, validateManualBookingCreateInput } from './bookingCreation';
+import { generateExpenseId, generateHourEntryId, validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput } from './operationsLogging';
 
 function row(values: Record<number, string>): string[] {
   const result: string[] = [];
@@ -31,6 +32,107 @@ assert.equal(blankBooking.pets, 0);
 assert.equal(parseCurrency(''), undefined);
 assert.equal(parseCurrency('$0'), 0);
 assert.equal(parseCurrency('0'), 0);
+
+const hourEntry = parseHourRow(row({
+  0: 'HR-001',
+  1: '6/25/2026',
+  2: 'Anneza',
+  3: 'Laundry / Linens',
+  4: '1.25',
+  5: 'MAN-100',
+  6: 'TASK-100',
+  7: 'Folded towels',
+  8: 'Evening reset'
+}), 0);
+assert.equal(hourEntry.date, '2026-06-25');
+assert.equal(hourEntry.hours, 1.25);
+assert.equal(hourEntry.relatedBookingId, 'MAN-100');
+assert.equal(hourEntry.notes, 'Evening reset');
+
+const expenseEntry = parseExpenseRow(row({
+  0: 'EXP-001',
+  1: '2026-06-25',
+  2: 'Costco',
+  3: 'Supplies',
+  4: '$42.50',
+  5: 'Business Credit Card',
+  6: 'MAN-100',
+  7: 'https://example.com/receipt',
+  8: 'Supplies',
+  9: 'Paper goods'
+}), 0);
+assert.equal(expenseEntry.date, '2026-06-25');
+assert.equal(expenseEntry.amount, 42.5);
+assert.equal(expenseEntry.receiptLink, 'https://example.com/receipt');
+
+assert.equal(generateHourEntryId(['HRS-20260622-001'], new Date('2026-06-22T10:00:00-05:00')), 'HRS-20260622-002');
+assert.equal(generateExpenseId(['EXP-20260622-001'], new Date('2026-06-22T10:00:00-05:00')), 'EXP-20260622-002');
+
+const hoursCreate = validateHoursCreateInput({
+  date: '2026-06-22',
+  person: 'Sean',
+  category: 'Maintenance',
+  hours: '0.25',
+  relatedBookingId: 'MAN-100',
+  relatedTaskId: 'TASK-100',
+  description: 'Checked thermostat',
+  notes: ''
+}, []);
+assert.equal(hoursCreate.ok, true);
+assert.equal(hoursCreate.row?.length, 9);
+assert.equal(hoursCreate.row?.[2], 'Sean');
+assert.equal(hoursCreate.row?.[4], '0.25');
+
+const invalidHoursCreate = validateHoursCreateInput({
+  date: '2026-06-22',
+  person: 'Someone',
+  category: 'Maintenance',
+  hours: '-1'
+}, []);
+assert.equal(invalidHoursCreate.ok, false);
+assert.match(invalidHoursCreate.errors.join(' '), /Hours/);
+assert.match(invalidHoursCreate.errors.join(' '), /Person/);
+
+const expenseCreate = validateExpenseCreateInput({
+  date: '2026-06-22',
+  vendor: 'Hardware Store',
+  category: 'Repairs',
+  amount: '$19.99',
+  paymentMethod: 'Business Credit Card',
+  relatedBookingId: 'MAN-100',
+  receiptLink: '',
+  notes: 'Door latch'
+}, []);
+assert.equal(expenseCreate.ok, true);
+assert.equal(expenseCreate.row?.length, 8);
+assert.equal(expenseCreate.row?.[2], 'Hardware Store');
+assert.equal(expenseCreate.row?.[4], '19.99');
+
+const expenseEdit = validateExpenseEditInput({
+  date: '2026-06-23',
+  vendor: 'Supply Store',
+  category: 'Supplies',
+  amount: '12.5',
+  paymentMethod: 'Business Checking',
+  relatedBookingId: '',
+  receiptLink: 'https://example.com/receipt',
+  notes: 'Paper towels'
+});
+assert.equal(expenseEdit.ok, true);
+assert.equal(expenseEdit.valuesBH?.length, 7);
+assert.equal(expenseEdit.valuesBH?.[1], 'Supply Store');
+assert.equal(expenseEdit.notes, 'Paper towels');
+
+const invalidExpenseCreate = validateExpenseCreateInput({
+  date: '2026-06-22',
+  vendor: '',
+  category: 'Repairs',
+  amount: '0',
+  paymentMethod: ''
+}, []);
+assert.equal(invalidExpenseCreate.ok, false);
+assert.match(invalidExpenseCreate.errors.join(' '), /Amount/);
+assert.match(invalidExpenseCreate.errors.join(' '), /Vendor/);
 
 const baseBooking = parseBookingRow(row({
   0: 'BK-100',
@@ -451,4 +553,4 @@ const invalidEditInteger = validateBookingEditInput({
 assert.equal(invalidEditInteger.ok, false);
 assert.match(invalidEditInteger.errors.join(' '), /Pets/);
 
-console.log('v0.4-v0.7.1 validation tests passed');
+console.log('v0.4-v0.8 validation tests passed');

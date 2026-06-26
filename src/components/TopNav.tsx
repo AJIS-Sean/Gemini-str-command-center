@@ -1,28 +1,60 @@
 import React, { useState } from 'react';
-import { Search, Settings, Home, LogOut, User, Check, CloudCheck, Info, Database } from 'lucide-react';
+import {
+  BarChart3,
+  Calendar,
+  Check,
+  Clock,
+  ListTodo,
+  LogOut,
+  Receipt,
+  Search,
+  Settings,
+  User
+} from 'lucide-react';
+
+export type AppRoute = 'calendar' | 'tasks' | 'hours' | 'expenses' | 'reports';
 
 interface TopNavProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
+  activeRoute: AppRoute;
+  onNavigate: (route: AppRoute) => void;
   onOpenSettings: () => void;
   usingLiveData: boolean;
   sheetError: string | null;
   propertyName: string;
 }
 
-export default function TopNav({ searchQuery, onSearchChange, onOpenSettings, usingLiveData, sheetError, propertyName }: TopNavProps) {
+const NAV_ITEMS: { route: AppRoute; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { route: 'calendar', label: 'Calendar', icon: Calendar },
+  { route: 'tasks', label: 'Tasks', icon: ListTodo },
+  { route: 'hours', label: 'Hours', icon: Clock },
+  { route: 'expenses', label: 'Expenses', icon: Receipt },
+  { route: 'reports', label: 'Reports', icon: BarChart3 }
+];
+
+export default function TopNav({
+  searchQuery,
+  onSearchChange,
+  activeRoute,
+  onNavigate,
+  onOpenSettings,
+  usingLiveData,
+  sheetError,
+  propertyName
+}: TopNavProps) {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
   return (
     <header className="relative flex-shrink-0 bg-[#1a1d2e] px-5 h-[52px] flex justify-between items-center z-30 shadow-md border-b border-[#252a48]">
       {/* Left Identity Group */}
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 min-w-0">
         <div className="w-[30px] h-[30px] bg-[#4263eb] rounded-[7px] flex items-center justify-center flex-shrink-0 text-[15px] shadow-sm transform hover:scale-105 transition-transform">
           🏠
         </div>
-        <div>
+        <div className="min-w-0">
           <div className="text-white text-[15px] font-bold leading-tight select-none flex items-center gap-2">
-            <span>STR Command Center</span>
+            <span className="truncate">STR Command Center</span>
             
             {/* Live Sheets vs Offline Indicator */}
             {usingLiveData ? (
@@ -47,7 +79,31 @@ export default function TopNav({ searchQuery, onSearchChange, onOpenSettings, us
       </div>
 
       {/* Middle/Right Quick-Access Group */}
-      <div className="flex gap-2.5 items-center">
+      <div className="flex gap-2.5 items-center min-w-0">
+        <nav className="hidden md:flex items-center gap-1 bg-[#252a48] border border-[#363c6a] rounded-lg p-0.5 shadow-inner" aria-label="Primary navigation">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeRoute === item.route;
+            return (
+              <button
+                key={item.route}
+                type="button"
+                onClick={() => onNavigate(item.route)}
+                className={`h-7 px-2 rounded-md flex items-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
+                  isActive
+                    ? 'bg-[#4263eb] text-white shadow-sm'
+                    : 'text-[#8899cc] hover:text-white hover:bg-[#30375e]'
+                }`}
+                title={item.label}
+                aria-current={isActive ? 'page' : undefined}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
         {/* Real-time search query box */}
         <div className="hidden sm:flex relative bg-[#252a48] border border-[#363c6a] rounded-lg items-center gap-2 px-3 py-1.5 w-[240px] focus-within:border-[#4263eb] focus-within:ring-1 focus-within:ring-[#4263eb] transition-all">
           <Search className="text-[#5b6696] w-4 h-4 flex-shrink-0" />

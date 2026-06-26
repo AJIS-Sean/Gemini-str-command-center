@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Booking, Turnover, CalendarImport, Task, SheetSettings, SheetWarning, SheetsDataResponse, DerivedTurnover, ChannelFilter, TurnoverChecklistPatch } from './types';
-import TopNav from './components/TopNav';
+import { Booking, Turnover, CalendarImport, Task, SheetSettings, SheetWarning, SheetsDataResponse, DerivedTurnover, ChannelFilter, TurnoverChecklistPatch, HourEntry, ExpenseEntry } from './types';
+import TopNav, { AppRoute } from './components/TopNav';
 import StatusBanner from './components/StatusBanner';
 import CalendarControls from './components/CalendarControls';
 import CalendarGrid from './components/CalendarGrid';
@@ -9,17 +9,80 @@ import BookingDetailsModal from './components/BookingDetailsModal';
 import SettingsModal from './components/SettingsModal';
 import TurnoverReadinessModal from './components/TurnoverReadinessModal';
 import AddManualBookingModal from './components/AddManualBookingModal';
-import { ShieldAlert, Search, Loader2, RefreshCw, Database, AlertTriangle } from 'lucide-react';
+import HoursPage from './components/HoursPage';
+import ExpensesPage from './components/ExpensesPage';
+import { AlertTriangle, BarChart3, Clock, Database, ListTodo, Loader2, Receipt, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import { formatCurrency, isRevenueEligibleBooking } from './bookingMetrics';
 import { nightsBetween } from './dateUtils';
 import { matchesBookingControls } from './bookingFilters';
 import { BookingCreateInput, BookingEditInput } from './bookingCreation';
+import { ExpenseCreateInput, ExpenseEditInput, HoursCreateInput } from './operationsLogging';
+
+const ROUTE_PATHS: Record<AppRoute, string> = {
+  calendar: '/calendar',
+  tasks: '/tasks',
+  hours: '/hours',
+  expenses: '/expenses',
+  reports: '/reports'
+};
+
+function routeFromPathname(pathname: string): AppRoute {
+  const match = (Object.entries(ROUTE_PATHS) as [AppRoute, string][])
+    .find(([, path]) => pathname === path || pathname.startsWith(`${path}/`));
+  return match?.[0] || 'calendar';
+}
+
+function WorkspacePanel({ route, tasks }: { route: 'tasks' | 'reports'; tasks: Task[] }) {
+  const meta = {
+    tasks: {
+      icon: ListTodo,
+      title: 'Tasks',
+      eyebrow: `${tasks.length} sheet records`,
+      detail: 'Task review and updates are next in the operations queue.'
+    },
+    reports: {
+      icon: BarChart3,
+      title: 'Reports',
+      eyebrow: 'Reports',
+      detail: 'Performance and reconciliation reports will be added here.'
+    }
+  }[route];
+  const Icon = meta.icon;
+
+  return (
+    <div className="absolute inset-0 p-6 overflow-y-auto bg-[#fafafa]">
+      <div className="max-w-4xl mx-auto bg-white border border-[#eef0f8] rounded-xl shadow-xs overflow-hidden">
+        <div className="bg-[#1a1d2e] text-white px-6 py-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#4263eb] flex items-center justify-center shrink-0">
+              <Icon className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold uppercase tracking-wider truncate">{meta.title}</h3>
+              <p className="text-[10px] text-[#8a90a6] mt-0.5 font-medium">{meta.eyebrow}</p>
+            </div>
+          </div>
+          <span className="text-[10px] font-black uppercase tracking-wider bg-[#252a48] border border-[#363c6a] text-[#8899cc] px-2.5 py-1 rounded-full">
+            Planned
+          </span>
+        </div>
+        <div className="p-10 text-center">
+          <Icon className="w-10 h-10 mx-auto text-[#c5cae9] mb-3" />
+          <p className="text-sm font-black text-[#1a1a2e] uppercase tracking-wider">{meta.title}</p>
+          <p className="text-xs text-[#7080b0] mt-2 leading-relaxed">{meta.detail}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [turnovers, setTurnovers] = useState<Turnover[]>([]);
   const [calendarImports, setCalendarImports] = useState<CalendarImport[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [hours, setHours] = useState<HourEntry[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
   const [settings, setSettings] = useState<SheetSettings>({ propertyName: "STR Command Center" });
   const [warnings, setWarnings] = useState<SheetWarning[]>([]);
   const [loadedAt, setLoadedAt] = useState<string | null>(null);
@@ -33,6 +96,7 @@ export default function App() {
   const [appMessage, setAppMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeRoute, setActiveRoute] = useState<AppRoute>(() => routeFromPathname(window.location.pathname));
   const [activeTab, setActiveTab] = useState<ChannelFilter>('all');
   const [viewFormat, setViewFormat] = useState<'calendar' | 'list'>('calendar');
   
@@ -76,6 +140,8 @@ export default function App() {
         setTurnovers([]);
         setCalendarImports([]);
         setTasks([]);
+        setHours([]);
+        setExpenses([]);
         setWarnings(data?.warnings || []);
         return;
       }
@@ -91,6 +157,8 @@ export default function App() {
         setTurnovers(data.turnovers || []);
         setCalendarImports(data.calendarImports || []);
         setTasks(data.tasks || []);
+        setHours(data.hours || []);
+        setExpenses(data.expenses || []);
         if (data.settings) {
           setSettings(data.settings);
         }
@@ -108,6 +176,8 @@ export default function App() {
         setTurnovers([]);
         setCalendarImports([]);
         setTasks([]);
+        setHours([]);
+        setExpenses([]);
         setWarnings(data.warnings || []);
         loadAuthStatus();
       }
@@ -120,6 +190,8 @@ export default function App() {
       setTurnovers([]);
       setCalendarImports([]);
       setTasks([]);
+      setHours([]);
+      setExpenses([]);
       setWarnings(err.warnings || []);
       loadAuthStatus();
     } finally {
@@ -149,6 +221,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const handlePopState = () => {
+      setActiveRoute(routeFromPathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
     const refreshInterval = window.setInterval(() => {
       if (!usingLiveData || document.hidden || showSettingsModal || showAddBookingModal || selectedBooking || selectedTurnover) {
         return;
@@ -170,7 +250,7 @@ export default function App() {
 
   // Automatic scrolling on mount so today's week has focus
   useEffect(() => {
-    if (viewFormat === 'calendar') {
+    if (activeRoute === 'calendar' && viewFormat === 'calendar') {
       setTimeout(() => {
         const todayWeekRow = document.getElementById('str-today-week');
         if (todayWeekRow) {
@@ -178,10 +258,18 @@ export default function App() {
         }
       }, 500);
     }
-  }, [viewFormat, isLoading]);
+  }, [activeRoute, viewFormat, isLoading]);
 
   const handleResetData = () => {
     loadSheetsData();
+  };
+
+  const handleNavigate = (route: AppRoute) => {
+    setActiveRoute(route);
+    const nextPath = ROUTE_PATHS[route];
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
   };
 
   const handleSaveTurnoverChecklist = async (payload: TurnoverChecklistPatch) => {
@@ -253,6 +341,76 @@ export default function App() {
     window.setTimeout(() => setAppMessage(null), 4000);
   };
 
+  const handleCreateHours = async (payload: HoursCreateInput) => {
+    const response = await fetch('/api/hours', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; entryId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable hours logging.'
+        : 'Could not save the hours entry.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Hours saved${result.entryId ? `: ${result.entryId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleCreateExpense = async (payload: ExpenseCreateInput) => {
+    const response = await fetch('/api/expenses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; expenseId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable expense logging.'
+        : 'Could not save the expense.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Expense saved${result.expenseId ? `: ${result.expenseId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleUpdateExpense = async (expenseId: string, payload: ExpenseEditInput) => {
+    const response = await fetch(`/api/expenses/${encodeURIComponent(expenseId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; expenseId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable expense edits.'
+        : 'Could not update the expense.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Expense updated${result.expenseId ? `: ${result.expenseId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleDeleteExpense = async (expenseId: string) => {
+    const response = await fetch(`/api/expenses/${encodeURIComponent(expenseId)}`, {
+      method: 'DELETE'
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; expenseId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable expense deletes.'
+        : 'Could not delete the expense.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Expense deleted${result.expenseId ? `: ${result.expenseId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
   // Filter lists for the List text tab view fallback
   const filteredListBookings = bookings.filter((b) => matchesBookingControls(b, activeTab, searchQuery));
 
@@ -282,6 +440,8 @@ export default function App() {
       <TopNav 
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
+        activeRoute={activeRoute}
+        onNavigate={handleNavigate}
         onOpenSettings={() => setShowSettingsModal(true)}
         usingLiveData={usingLiveData}
         sheetError={sheetError}
@@ -345,20 +505,22 @@ export default function App() {
       />
 
       {/* ZONE 3: Segmented filtering tabs, view toggle controls */}
-      <CalendarControls 
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        viewFormat={viewFormat}
-        onViewFormatChange={setViewFormat}
-        onRefreshClick={handleResetData}
-        onAddBookingClick={() => setShowAddBookingModal(true)}
-        isRefreshing={isLoading}
-        readOnly
-        canCreateBookings={usingLiveData && hasWriteScope === true}
-      />
+      {activeRoute === 'calendar' && (
+        <CalendarControls
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          viewFormat={viewFormat}
+          onViewFormatChange={setViewFormat}
+          onRefreshClick={handleResetData}
+          onAddBookingClick={() => setShowAddBookingModal(true)}
+          isRefreshing={isLoading}
+          readOnly
+          canCreateBookings={usingLiveData && hasWriteScope === true}
+        />
+      )}
 
       {/* Secondary layout day-header labels (Sun - Sat) */}
-      {viewFormat === 'calendar' && (
+      {activeRoute === 'calendar' && viewFormat === 'calendar' && (
         <div className="flex-shrink-0 grid grid-cols-7 bg-[#f8f9ff] border-b border-[#eef0f8] py-1 shadow-xs select-none">
           {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((day) => (
             <span 
@@ -378,6 +540,25 @@ export default function App() {
             <Loader2 className="w-8 h-8 text-[#4263eb] animate-spin" />
             <span className="text-xs font-bold text-[#7080b0] tracking-wide uppercase font-mono">Loading data source...</span>
           </div>
+        ) : activeRoute === 'hours' ? (
+          <HoursPage
+            hours={hours}
+            bookings={bookings}
+            tasks={tasks}
+            canWriteHours={usingLiveData && hasWriteScope === true}
+            onSave={handleCreateHours}
+          />
+        ) : activeRoute === 'expenses' ? (
+          <ExpensesPage
+            expenses={expenses}
+            bookings={bookings}
+            canWriteExpenses={usingLiveData && hasWriteScope === true}
+            onSave={handleCreateExpense}
+            onUpdate={handleUpdateExpense}
+            onDelete={handleDeleteExpense}
+          />
+        ) : activeRoute !== 'calendar' ? (
+          <WorkspacePanel route={activeRoute} tasks={tasks} />
         ) : viewFormat === 'calendar' ? (
           /* ZONE 4 + 5: Multiweek scrollable visual calendar command grid */
           <CalendarGrid 

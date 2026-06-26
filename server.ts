@@ -6,6 +6,8 @@ import { createServer as createViteServer } from "vite";
 import {
   parseBookingRow,
   parseCalendarImportRow,
+  parseExpenseRow,
+  parseHourRow,
   parseSettingsRows,
   parseTaskRow,
   parseTurnoverRow,
@@ -14,6 +16,7 @@ import {
 import { Booking, SheetWarning, Turnover, TurnoverChecklistKey, TurnoverChecklistPatch } from "./src/types";
 import { calculateTurnoverStatus, TURNOVER_CHECKLIST_ITEMS } from "./src/turnoverUtils";
 import { BookingCreateInput, detectBookingEditSource, validateBookingCreateInput, validateBookingEditInput } from "./src/bookingCreation";
+import { validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput } from "./src/operationsLogging";
 
 dotenv.config();
 
@@ -44,6 +47,11 @@ function hasWriteScope(tokens: any): boolean {
 
 function jsonError(res: any, status: number, code: string, message: string) {
   return res.status(status).json({ success: false, code, error: message });
+}
+
+function rowNumberFromUpdatedRange(updatedRange?: string | null): number | undefined {
+  const match = String(updatedRange || "").match(/![A-Z]+(\d+):/);
+  return match ? Number(match[1]) : undefined;
 }
 
 function isBlockedBooking(booking: Booking): boolean {
@@ -141,6 +149,14 @@ function parseSheetRows<T>(rows: any[][] | undefined, parser: (row: string[], id
 }
 
 type SheetsClient = ReturnType<typeof google.sheets>;
+
+async function getSheetIdByTitle(sheets: SheetsClient, title: string): Promise<number | undefined> {
+  const metadata = await sheets.spreadsheets.get({
+    spreadsheetId: SHEET_ID,
+    fields: "sheets.properties(sheetId,title)"
+  });
+  return metadata.data.sheets?.find(sheet => sheet.properties?.title === title)?.properties?.sheetId ?? undefined;
+}
 
 interface TurnoverSyncSummary {
   created: number;
@@ -357,6 +373,8 @@ async function fetchGoogleSheetsData(tokens: any, redirectUri: string) {
     turnovers: any[];
     calendarImports: any[];
     tasks: any[];
+    hours: any[];
+    expenses: any[];
     settings: any;
     warnings: SheetWarning[];
     loadedAt: string;
@@ -365,6 +383,8 @@ async function fetchGoogleSheetsData(tokens: any, redirectUri: string) {
     turnovers: [],
     calendarImports: [],
     tasks: [],
+    hours: [],
+    expenses: [],
     settings: { propertyName: "STR Command Center" },
     warnings: [],
     loadedAt: new Date().toISOString()
@@ -449,7 +469,45 @@ async function fetchGoogleSheetsData(tokens: any, redirectUri: string) {
     data.warnings.push({ tab: "Tasks", code: "TAB_READ_FAILED", message: err.message || "Tasks tab could not be read." });
   }
 
-  // 5. Fetch Settings Tab
+  // 5. Fetch Hours Tab
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId,
+      range: "Hours!A:I",
+    });
+    const rows = res.data.values;
+    validateHeaders("Hours", rows?.[0], [
+      "Entry ID|ID", "Date", "Person", "Category", "Hours", "Related Booking ID|Booking ID", "Related Task ID|Task ID", "Description", "Notes"
+    ], data.warnings);
+    if (rows && rows.length > 1) {
+      data.hours = rows.slice(1).map(parseHourRow)
+        .filter(entry => entry.entryId || entry.date || entry.person || entry.category || entry.hours !== undefined);
+    }
+  } catch (err: any) {
+    console.error("Error reading Hours from sheet:", err.message);
+    data.warnings.push({ tab: "Hours", code: "TAB_READ_FAILED", message: err.message || "Hours tab could not be read." });
+  }
+
+  // 6. Fetch Expenses Tab
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId,
+      range: "Expenses!A:J",
+    });
+    const rows = res.data.values;
+    validateHeaders("Expenses", rows?.[0], [
+      "Expense ID|ID", "Date", "Vendor", "Category", "Amount", "Payment Method", "Related Booking ID|Booking ID", "Receipt Link", "Notes"
+    ], data.warnings);
+    if (rows && rows.length > 1) {
+      data.expenses = rows.slice(1).map(parseExpenseRow)
+        .filter(entry => entry.expenseId || entry.date || entry.vendor || entry.category || entry.amount !== undefined);
+    }
+  } catch (err: any) {
+    console.error("Error reading Expenses from sheet:", err.message);
+    data.warnings.push({ tab: "Expenses", code: "TAB_READ_FAILED", message: err.message || "Expenses tab could not be read." });
+  }
+
+  // 7. Fetch Settings Tab
   try {
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
@@ -723,6 +781,318 @@ app.patch("/api/bookings/:id", async (req, res) => {
     }
     if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
       return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable booking edits.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.post("/api/hours", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable hours logging.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Hours!A:I",
+    });
+    const rows = rowsResult.data.values || [];
+    validateHeaders("Hours", rows?.[0], [
+      "Entry ID|ID", "Date", "Person", "Category", "Hours", "Related Booking ID|Booking ID", "Related Task ID|Task ID", "Description", "Notes"
+    ], [], true);
+
+    const validation = validateHoursCreateInput(req.body, rows.slice(1).map(row => String(row[0] || "").trim()).filter(Boolean));
+    if (!validation.ok || !validation.row) {
+      return res.status(400).json({
+        success: false,
+        code: "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    const appendResult = await sheets.spreadsheets.values.append({
+      spreadsheetId: SHEET_ID,
+      range: "Hours!A:I",
+      valueInputOption: "USER_ENTERED",
+      insertDataOption: "INSERT_ROWS",
+      requestBody: {
+        values: [validation.row]
+      }
+    });
+
+    res.json({
+      success: true,
+      entryId: validation.entryId,
+      appendedRange: appendResult.data.updates?.updatedRange || null
+    });
+  } catch (error: any) {
+    console.error("Hours append failed:", error);
+    const message = error.message || "Could not append the hours entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable hours logging.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.post("/api/expenses", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable expense logging.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Expenses!A:J",
+    });
+    const rows = rowsResult.data.values || [];
+    validateHeaders("Expenses", rows?.[0], [
+      "Expense ID|ID", "Date", "Vendor", "Category", "Amount", "Payment Method", "Related Booking ID|Booking ID", "Receipt Link", "Notes"
+    ], [], true);
+
+    const validation = validateExpenseCreateInput(req.body, rows.slice(1).map(row => String(row[0] || "").trim()).filter(Boolean));
+    if (!validation.ok || !validation.row) {
+      return res.status(400).json({
+        success: false,
+        code: "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    const appendResult = await sheets.spreadsheets.values.append({
+      spreadsheetId: SHEET_ID,
+      range: "Expenses!A:H",
+      valueInputOption: "USER_ENTERED",
+      insertDataOption: "INSERT_ROWS",
+      requestBody: {
+        values: [validation.row]
+      }
+    });
+    const appendedRange = appendResult.data.updates?.updatedRange || null;
+    const notes = String(req.body?.notes || "").trim();
+    const appendedRowNumber = rowNumberFromUpdatedRange(appendedRange);
+    let notesSaved = false;
+
+    if (notes && appendedRowNumber) {
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: SHEET_ID,
+        range: `Expenses!J${appendedRowNumber}`,
+        valueInputOption: "USER_ENTERED",
+        requestBody: {
+          values: [[notes]]
+        }
+      });
+      notesSaved = true;
+    }
+
+    res.json({
+      success: true,
+      expenseId: validation.expenseId,
+      appendedRange,
+      notesSaved
+    });
+  } catch (error: any) {
+    console.error("Expense append failed:", error);
+    const message = error.message || "Could not append the expense entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable expense logging.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.patch("/api/expenses/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable expense edits.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Expenses!A:J",
+    });
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "EXPENSE_NOT_FOUND", "The expense row could not be found in the Expenses tab.");
+    }
+
+    const validation = validateExpenseEditInput(req.body);
+    if (!validation.ok || !validation.valuesBH) {
+      return res.status(400).json({
+        success: false,
+        code: "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    const rowNumber = rowIndex + 1;
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        valueInputOption: "USER_ENTERED",
+        data: [
+          {
+            range: `Expenses!B${rowNumber}:H${rowNumber}`,
+            values: [validation.valuesBH]
+          },
+          {
+            range: `Expenses!J${rowNumber}`,
+            values: [[validation.notes || ""]]
+          }
+        ]
+      }
+    });
+
+    res.json({
+      success: true,
+      updated: true,
+      expenseId: rows[rowIndex][0],
+      updatedRanges: [`Expenses!B${rowNumber}:H${rowNumber}`, `Expenses!J${rowNumber}`]
+    });
+  } catch (error: any) {
+    console.error("Expense edit failed:", error);
+    const message = error.message || "Could not update the expense entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable expense edits.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.delete("/api/expenses/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable expense deletes.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const [rowsResult, expensesSheetId] = await Promise.all([
+      sheets.spreadsheets.values.get({
+        spreadsheetId: SHEET_ID,
+        range: "Expenses!A:J",
+      }),
+      getSheetIdByTitle(sheets, "Expenses")
+    ]);
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "EXPENSE_NOT_FOUND", "The expense row could not be found in the Expenses tab.");
+    }
+    if (expensesSheetId === undefined) {
+      return jsonError(res, 500, "SHEET_NOT_FOUND", "The Expenses tab could not be found.");
+    }
+
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        requests: [
+          {
+            deleteDimension: {
+              range: {
+                sheetId: expensesSheetId,
+                dimension: "ROWS",
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1
+              }
+            }
+          }
+        ]
+      }
+    });
+
+    res.json({
+      success: true,
+      deleted: true,
+      expenseId: rows[rowIndex][0]
+    });
+  } catch (error: any) {
+    console.error("Expense delete failed:", error);
+    const message = error.message || "Could not delete the expense entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable expense deletes.");
     }
     return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
   }
