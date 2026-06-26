@@ -13,8 +13,6 @@ interface AddManualBookingModalProps {
 
 type BookingDraft = Record<keyof BookingCreateInput, string>;
 
-const BOOKING_CHANNELS: BookingCreateChannel[] = ['Manual/Direct', 'Airbnb', 'VRBO'];
-
 const MONEY_FIELDS: { key: keyof BookingCreateInput; label: string }[] = [
   { key: 'grossRevenue', label: 'Gross Revenue' },
   { key: 'cleaningFee', label: 'Cleaning Fee' },
@@ -69,15 +67,6 @@ export default function AddManualBookingModal({
     setErrors([]);
   };
 
-  const updateChannel = (channel: BookingCreateChannel) => {
-    setDraft(current => ({
-      ...current,
-      channel,
-      bookingId: generateBookingId(existingIds, channel)
-    }));
-    setErrors([]);
-  };
-
   const previewNights = draft.checkIn && draft.checkout ? nightsBetween(draft.checkIn, draft.checkout) : 0;
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -100,7 +89,7 @@ export default function AddManualBookingModal({
         status: draft.status === 'confirmed' ? 'confirmed' : 'pending'
       });
     } catch (error: any) {
-      setErrors([error.message || 'Could not add the manual booking.']);
+      setErrors([error.message || 'Could not add the direct booking.']);
     } finally {
       setIsSaving(false);
     }
@@ -117,7 +106,7 @@ export default function AddManualBookingModal({
             <span className="text-xs font-mono bg-[#4263eb] text-white font-extrabold px-2 py-0.5 rounded">
               {draft.channel}
             </span>
-            <span className="text-sm font-bold tracking-tight uppercase truncate">Add Booking</span>
+            <span className="text-sm font-bold tracking-tight uppercase truncate">Add Direct Booking</span>
           </div>
           <button type="button" onClick={onClose} className="text-[#8a90a6] hover:text-white cursor-pointer p-1 transition-colors" title="Close">
             <X className="w-5 h-5" />
@@ -134,15 +123,9 @@ export default function AddManualBookingModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1.5">
                   <FieldLabel>Channel</FieldLabel>
-                  <select
-                    value={draft.channel}
-                    onChange={(event) => updateChannel(event.target.value as BookingCreateChannel)}
-                    className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#1a1a2e] outline-none focus:border-[#4263eb]"
-                  >
-                    {BOOKING_CHANNELS.map(channel => (
-                      <option key={channel} value={channel}>{channel}</option>
-                    ))}
-                  </select>
+                  <div className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#1a1a2e]">
+                    Manual/Direct
+                  </div>
                 </label>
                 <label className="flex flex-col gap-1.5">
                   <FieldLabel>Booking ID</FieldLabel>
@@ -223,7 +206,7 @@ export default function AddManualBookingModal({
                 </label>
               </div>
               <div className="mt-3 bg-[#f8f9ff] border border-[#e4e8f5] rounded p-2 text-[11px] text-[#6070b0] font-bold flex items-center justify-between gap-3">
-                <span>Guest booking only · source writes as {draft.channel === 'Airbnb' ? 'airbnb' : draft.channel === 'VRBO' ? 'vrbo' : 'manual'}</span>
+                <span>Direct booking only · protected sheet columns are left untouched</span>
                 <span className="font-mono">{previewNights > 0 ? `${previewNights} nights` : 'Nights calculated on save'}</span>
               </div>
             </div>
@@ -262,7 +245,7 @@ export default function AddManualBookingModal({
             {!canWriteBookings && (
               <div className="bg-[#fff8e6] border border-[#f0d48a] p-3 rounded-lg md:col-span-2 flex items-start gap-2 text-xs text-[#7a5600] font-semibold">
                 <Info className="w-4 h-4 text-[#c47a3a] shrink-0 mt-0.5" />
-                <span>Reconnect Google Sheets to enable append-only booking creation.</span>
+              <span>Reconnect Google Sheets to enable direct booking creation.</span>
               </div>
             )}
 
@@ -275,7 +258,7 @@ export default function AddManualBookingModal({
 
             <div className="bg-[#f8f9ff] border border-[#e4e8f5] p-3 rounded-lg md:col-span-2 flex items-start gap-2 text-xs text-[#6070b0] font-semibold">
               <Info className="w-4 h-4 text-[#4263eb] shrink-0 mt-0.5" />
-              <span>This flow appends one new guest booking row only. Existing booking rows remain read-only.</span>
+              <span>This flow appends one new direct booking row to Bookings A:U only.</span>
             </div>
           </div>
         </div>
@@ -295,7 +278,7 @@ export default function AddManualBookingModal({
             className="px-5 py-2 bg-[#4263eb] hover:bg-[#3b5bdb] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg cursor-pointer flex items-center gap-1.5"
           >
             {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            Add Booking
+            Add Direct Booking
           </button>
         </div>
       </form>

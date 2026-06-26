@@ -134,6 +134,22 @@ Key outcomes:
 
 Result: The calendar remains familiar, but operational signals are clearer and easier to scan.
 
+### v0.7.1 - Booking Create/Edit Guardrails
+
+v0.7.1 tightens booking writes before Hours and Expenses work begins.
+
+* Replaced generic booking creation with Direct booking creation only.
+* Airbnb and VRBO booking creation removed from the app.
+* Direct bookings can be created from the app.
+* Direct booking creation writes only to `Bookings!A:U`.
+* Booking ID is locked after creation for all booking sources.
+* Direct bookings can be edited only in allowed input columns B:U.
+* Airbnb and VRBO bookings can be edited only in allowed input columns C:U.
+* App never writes to formula/system columns V:AC.
+* Booking edits use precise cell updates.
+* Existing turnover checklist writes remain intact.
+* Existing app-managed turnover sync remains intact.
+
 ### v0.7 - Append-Only Guest Booking Creation
 
 v0.7 adds the first Booking write workflow as a tightly scoped append-only creation flow for guest bookings.
@@ -167,7 +183,8 @@ The app now supports:
 * Sheet-backed booking details.
 * Linked turnover records.
 * Automatic turnover generation from eligible bookings.
-* Append-only guest booking creation for Manual/Direct, Airbnb, and VRBO.
+* Direct/Manual booking creation.
+* Guarded booking edits for Direct, Airbnb, and VRBO records.
 * Controlled turnover checklist writes.
 * Readiness updates from calendar bars and the status banner.
 * Time-aware property status in Central Time.
@@ -178,18 +195,18 @@ The app remains desktop-first and operationally focused, with no unrelated write
 
 ## Current Version
 
-**v0.7 - Append-Only Guest Booking Creation**
+**v0.7.1 - Booking Create/Edit Guardrails**
 
 ## Current State
 
-The app is now a desktop-first STR Command Center connected to the Google Sheet through Google OAuth, with controlled write workflows for append-only guest booking creation and linked turnover checklist rows.
+The app is now a desktop-first STR Command Center connected to the Google Sheet through Google OAuth, with controlled write workflows for Direct booking creation, guarded booking edits, app-managed turnover sync, and linked turnover checklist rows.
 
-The current app should be treated as the v0.7 baseline. Existing booking rows, task data, expenses, hours, calendar imports, and derived turnover bars remain read-only.
+The current app should be treated as the v0.7.1 baseline. Task data, expenses, hours, calendar imports, formula/system booking columns, Booking IDs, and derived turnover bars remain protected from broad writes.
 
 ## Current Capabilities
 
 * App connects to Google Sheets through Google OAuth.
-* OAuth now requests the full Sheets scope required for turnover checklist updates.
+* OAuth now requests the full Sheets scope required for booking and turnover checklist updates.
 * Users with older read-only tokens may need to disconnect and reconnect Google Sheets.
 * Runtime mock/sample booking data has been removed.
 * App uses live Sheet data states:
@@ -201,10 +218,15 @@ The current app should be treated as the v0.7 baseline. Existing booking rows, t
   * load-error
   * empty
 * Calendar renders live Sheet-backed bookings.
-* Manual/Direct, Airbnb, and VRBO guest bookings can be appended to the `Bookings` tab from the Add Booking modal.
-* Booking creation appends exactly one `Bookings!A:AC` row and does not edit existing rows.
-* Booking creation writes `B: Channel` from the selected channel and `X: Source` as `manual`, `airbnb`, or `vrbo`.
+* Direct/Manual guest bookings can be appended to the `Bookings` tab from the Add Direct Booking modal.
+* Airbnb and VRBO bookings are created outside the app through tracker/import workflows.
+* Direct booking creation appends exactly one `Bookings!A:U` row and does not write formula/system columns `V:AC`.
+* Booking creation keeps `B: Channel` fixed to Manual/Direct and does not write `X: Source`.
 * Booking creation calculates `G: Nights` checkout-exclusively from check-in and checkout dates.
+* Booking ID is locked after creation for all booking sources.
+* Direct bookings can be edited only in allowed input columns `B:U`.
+* Airbnb and VRBO bookings can be edited only in allowed input columns `C:U`.
+* Booking edits use precise cell updates and never write `Bookings!V:AC`.
 * Booking bars use `Est. Payout` from the Sheet as the right-side chip.
 * Monthly estimated payout totals use `Est. Payout`, not gross booking revenue.
 * Occupancy remains checkout-exclusive.
@@ -223,7 +245,7 @@ The current app should be treated as the v0.7 baseline. Existing booking rows, t
 * Managed turnover IDs use `TURN-{Booking ID}`.
 * Turnover sync updates booking-derived fields only: Booking ID, Guest Name, Checkout Date, Next Check-in, Source Status, and Last Synced.
 * Turnover sync preserves manual status, assignment, checklist, issue flag, and notes fields on existing rows.
-* Booking edit, delete, reorder, clear, and overwrite actions remain disabled or absent.
+* Booking delete, reorder, clear, and broad overwrite actions remain disabled or absent.
 * App remains desktop-first.
 * No mobile/PWA, email parsing, ICS parsing, booking edit/delete, task writes, expense writes, or hours writes have been added.
 
@@ -431,14 +453,14 @@ v0.5 summary:
 
 ### Later Write Actions
 
-After turnover writes and append-only guest booking creation:
+After turnover writes and guarded Direct booking create/edit:
 
 1. Add task creation/update.
 2. Add hours logging.
 3. Add expense logging.
 4. Add owner/maintenance block creation.
-5. Add booking edit workflow.
-6. Add booking delete/cancel workflow.
+5. Add booking delete/cancel workflow.
+6. Add broader reconciliation/import review workflows.
 7. Add calendar import / ICS processing.
 8. Add email parsing.
 9. Add mobile/PWA.
@@ -450,24 +472,24 @@ Use this prompt to continue in a new chat:
 ```text
 We are continuing work on my STR Command Center app.
 
-Current version is v0.7 - Append-Only Guest Booking Creation.
+Current version is v0.7.1 - Booking Create/Edit Guardrails.
 
-The app is a desktop-first STR calendar connected to Google Sheets through Google OAuth. It renders live bookings, uses Est. Payout for booking chips and monthly payout totals, keeps occupancy checkout-exclusive, and creates visual-only derived turnover bars after bookings. Manual/Direct, Airbnb, and VRBO guest bookings can be created through an append-only Bookings row workflow. Linked turnover records are generated automatically from eligible Bookings rows using TURN-{Booking ID}. Linked turnover checklists can be updated back to the Turnovers tab only.
+The app is a desktop-first STR calendar connected to Google Sheets through Google OAuth. It renders live bookings, uses Est. Payout for booking chips and monthly payout totals, keeps occupancy checkout-exclusive, and creates visual-only derived turnover bars after bookings. Direct/Manual guest bookings can be created through an append-only `Bookings!A:U` workflow. Booking IDs are locked after creation. Direct bookings can be edited only in allowed input columns `B:U`, and Airbnb/VRBO bookings can be edited only in allowed input columns `C:U`. Booking create/edit flows never write formula/system columns `V:AC`. Linked turnover records are generated automatically from eligible Bookings rows using TURN-{Booking ID}. Linked turnover checklists can be updated back to the Turnovers tab only.
 
 The current baseline includes automatic turnover sync, editable readiness from the turnover modal and top status banner, Final Ready Confirmed as a 100% shortcut, 10-segment readiness progress in the banner, gray turnover bars with green/yellow readiness indicators, Central Time property status logic, and clamped hover summaries that should stay above month banners and screen edges.
 
 The visual baseline should be preserved: dark navy header, Sheets Live badge, compact KPI banner, calendar-first layout, channel filters, centered modals, booking bars with payout chips, and gray turnover bars.
 
-Next milestone should build from this v0.7 baseline after offline production workflow testing.
+Next milestone should build from this v0.7.1 baseline after offline production workflow testing.
 
-Please preserve the current visual baseline and keep booking edit/delete, owner/maintenance block creation, task, expense, and hour writes out of scope unless explicitly requested. The only Booking write currently allowed is append-only guest booking creation for Manual/Direct, Airbnb, and VRBO.
+Please preserve the current visual baseline and keep booking delete, owner/maintenance block creation, task, expense, and hour writes out of scope unless explicitly requested. Booking writes are limited to Direct booking creation, safe input-field edits, and protected precise cell updates.
 ```
 
 ## Do Not Do Yet
 
 Do not add these until explicitly requested:
 
-* Booking edit/delete/reorder/overwrite workflows
+* Booking delete/reorder/overwrite workflows
 * Owner/maintenance block creation
 * Expense writes
 * Hours writes

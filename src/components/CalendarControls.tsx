@@ -91,7 +91,7 @@ export default function CalendarControls({
         {readOnly && (
           <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] text-[#7080b0] font-bold uppercase tracking-wider bg-[#f7f8ff] border border-[#e4e8f5] px-2.5 py-1 rounded-full">
             <Lock className="w-3 h-3" />
-            Bookings append-only
+            Direct bookings only
           </span>
         )}
 
@@ -99,10 +99,10 @@ export default function CalendarControls({
           onClick={onAddBookingClick}
           disabled={!canCreateBookings}
           className="flex items-center gap-1.5 px-3 py-1.5 bg-[#1a1d2e] hover:bg-[#252a48] disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 duration-100 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer"
-          title={canCreateBookings ? 'Add guest booking' : 'Reconnect Google Sheets to add bookings'}
+          title={canCreateBookings ? 'Create a direct booking only' : 'Reconnect Google Sheets to add direct bookings'}
         >
           <Plus className="w-4 h-4" />
-          <span>Add Booking</span>
+          <span>Add Direct Booking</span>
         </button>
 
         {/* Primary CTA: refresh Sheet data */}

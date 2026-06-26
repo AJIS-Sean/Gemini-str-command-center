@@ -13,7 +13,7 @@ import {
 } from "./src/sheetParsing";
 import { Booking, SheetWarning, Turnover, TurnoverChecklistKey, TurnoverChecklistPatch } from "./src/types";
 import { calculateTurnoverStatus, TURNOVER_CHECKLIST_ITEMS } from "./src/turnoverUtils";
-import { BookingCreateInput, validateBookingCreateInput } from "./src/bookingCreation";
+import { BookingCreateInput, detectBookingEditSource, validateBookingCreateInput, validateBookingEditInput } from "./src/bookingCreation";
 
 dotenv.config();
 
@@ -618,6 +618,7 @@ app.post("/api/bookings", async (req, res) => {
         values: [validation.row]
       }
     });
+    await syncManagedTurnovers(sheets);
 
     res.json({
       success: true,
@@ -633,6 +634,95 @@ app.post("/api/bookings", async (req, res) => {
     }
     if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
       return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable booking creation.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.patch("/api/bookings/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable booking edits.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(
+      client_id,
+      client_secret,
+      getRedirectUri(req)
+    );
+    oauth2Client.setCredentials(tokens);
+
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Bookings!A:U",
+    });
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "BOOKING_NOT_FOUND", "The booking row could not be found in the Bookings tab.");
+    }
+
+    const rowNumber = rowIndex + 1;
+    const existingRow = rows[rowIndex] as string[];
+    const source = detectBookingEditSource("", existingRow[1]);
+    const validation = validateBookingEditInput(req.body, existingRow, rowNumber, source);
+
+    if (!validation.ok) {
+      return res.status(validation.code === "PROTECTED_FIELD" ? 400 : 422).json({
+        success: false,
+        code: validation.code || "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    if (validation.updates.length === 0) {
+      return res.json({ success: true, updated: false, bookingId: existingRow[0], nights: validation.nights });
+    }
+
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        valueInputOption: "USER_ENTERED",
+        data: validation.updates.map(update => ({
+          range: update.range,
+          values: [[update.value]]
+        }))
+      }
+    });
+
+    await syncManagedTurnovers(sheets);
+
+    res.json({
+      success: true,
+      updated: true,
+      bookingId: existingRow[0],
+      nights: validation.nights,
+      updatedRanges: validation.updates.map(update => update.range)
+    });
+  } catch (error: any) {
+    console.error("Booking edit failed:", error);
+    const message = error.message || "Could not update the booking.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable booking edits.");
     }
     return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
   }
@@ -959,7 +1049,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  app.listen(PORT, process.env.HOST || "0.0.0.0", () => {
     console.log(`Server successfully started at http://localhost:${PORT}`);
   });
 }

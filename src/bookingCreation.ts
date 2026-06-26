@@ -1,8 +1,11 @@
 import { nightsBetween, toDateString } from './dateUtils';
+import { normalizeSheetDate } from './sheetParsing';
 
 export type BookingCreateStatus = 'pending' | 'confirmed';
 export type BookingCreateChannel = 'Manual/Direct' | 'Airbnb' | 'VRBO';
 export type BookingCreateSource = 'manual' | 'airbnb' | 'vrbo';
+export type BookingEditStatus = BookingCreateStatus | 'cancelled';
+export type BookingEditSource = 'manual' | 'airbnb' | 'vrbo' | 'unknown';
 
 export interface BookingCreateInput {
   bookingId: string;
@@ -37,6 +40,26 @@ export interface BookingValidationResult {
   nights?: number;
 }
 
+export interface BookingEditInput {
+  expectedRowIndex?: number;
+  expectedBookingId?: string;
+  updates?: Record<string, unknown>;
+}
+
+export interface BookingCellUpdate {
+  column: string;
+  range: string;
+  value: string;
+}
+
+export interface BookingEditValidationResult {
+  ok: boolean;
+  errors: string[];
+  code?: 'VALIDATION_ERROR' | 'PROTECTED_FIELD';
+  updates: BookingCellUpdate[];
+  nights?: number;
+}
+
 const CHANNEL_OPTIONS: Record<BookingCreateChannel, { source: BookingCreateSource; prefix: string }> = {
   'Manual/Direct': { source: 'manual', prefix: 'MAN' },
   Airbnb: { source: 'airbnb', prefix: 'AIR' },
@@ -68,6 +91,10 @@ function formatMoneyCell(value: unknown, fieldLabel: string, errors: string[]): 
     return '';
   }
   return String(parsed);
+}
+
+function formatOptionalText(value: unknown): string {
+  return cleanText(value);
 }
 
 function isIsoDate(value: string): boolean {
@@ -163,6 +190,204 @@ function normalizeChannel(value: unknown): BookingCreateChannel | undefined {
   return undefined;
 }
 
+export function detectBookingEditSource(sourceValue: unknown, channelValue: unknown): BookingEditSource {
+  const source = cleanText(sourceValue).toLowerCase();
+  const channel = cleanText(channelValue).toLowerCase();
+  if (source.includes('airbnb') || channel.includes('airbnb')) return 'airbnb';
+  if (source.includes('vrbo') || channel.includes('vrbo')) return 'vrbo';
+  if (source.includes('manual') || source.includes('direct') || channel.includes('manual') || channel.includes('direct')) return 'manual';
+  return 'unknown';
+}
+
+function normalizeCreateChannel(value: unknown): BookingCreateChannel | undefined {
+  return normalizeChannel(value);
+}
+
+function normalizeEditStatus(value: unknown, errors: string[]): BookingEditStatus {
+  const normalized = cleanText(value).toLowerCase();
+  if (normalized === 'confirmed') return 'confirmed';
+  if (normalized === 'pending') return 'pending';
+  if (normalized === 'cancelled' || normalized === 'canceled') return 'cancelled';
+  errors.push('Booking status must be pending, confirmed, or cancelled.');
+  return 'pending';
+}
+
+const FIELD_TO_COLUMN: Record<string, { column: string; index: number; label: string; kind: 'text' | 'date' | 'integer' | 'money' | 'status' | 'channel' }> = {
+  channel: { column: 'B', index: 1, label: 'Channel', kind: 'channel' },
+  guestName: { column: 'C', index: 2, label: 'Guest name', kind: 'text' },
+  phoneNumber: { column: 'D', index: 3, label: 'Phone number', kind: 'text' },
+  checkIn: { column: 'E', index: 4, label: 'Check-in date', kind: 'date' },
+  checkout: { column: 'F', index: 5, label: 'Checkout date', kind: 'date' },
+  guestCount: { column: 'H', index: 7, label: 'Guest count', kind: 'integer' },
+  pets: { column: 'I', index: 8, label: 'Pets', kind: 'integer' },
+  status: { column: 'J', index: 9, label: 'Booking status', kind: 'status' },
+  grossRevenue: { column: 'K', index: 10, label: 'Gross revenue', kind: 'money' },
+  cleaningFee: { column: 'L', index: 11, label: 'Cleaning fee', kind: 'money' },
+  addGuestFee: { column: 'M', index: 12, label: 'Additional guest fee', kind: 'money' },
+  petFee: { column: 'N', index: 13, label: 'Pet fee', kind: 'money' },
+  earlyCheckInFee: { column: 'O', index: 14, label: 'Early check-in fee', kind: 'money' },
+  lateCheckoutFee: { column: 'P', index: 15, label: 'Late checkout fee', kind: 'money' },
+  platformFee: { column: 'Q', index: 16, label: 'Platform fee', kind: 'money' },
+  estPayout: { column: 'R', index: 17, label: 'Estimated payout', kind: 'money' },
+  payoutDate: { column: 'S', index: 18, label: 'Payout date', kind: 'text' },
+  paymentStatus: { column: 'T', index: 19, label: 'Payment status', kind: 'text' },
+  notes: { column: 'U', index: 20, label: 'Notes', kind: 'text' }
+};
+
+const PROTECTED_FIELDS = new Set([
+  'bookingId',
+  'id',
+  'a',
+  'calendarUid',
+  'sourceEmailLink',
+  'source',
+  'reconciliationStatus',
+  'dataCompleteness',
+  'lastCalendarSync',
+  'lastEmailSync',
+  'conflictNotes',
+  'v',
+  'w',
+  'x',
+  'y',
+  'z',
+  'aa',
+  'ab',
+  'ac'
+]);
+
+function valueForField(key: string, value: unknown, errors: string[]): string {
+  const field = FIELD_TO_COLUMN[key];
+  switch (field.kind) {
+    case 'channel': {
+      const channel = normalizeCreateChannel(value);
+      if (channel !== 'Manual/Direct') {
+        errors.push('Direct booking channel must remain Manual/Direct.');
+        return 'Manual/Direct';
+      }
+      return channel;
+    }
+    case 'date': {
+      const date = cleanText(value);
+      if (!date) {
+        errors.push(`${field.label} is required.`);
+      } else if (!isIsoDate(date)) {
+        errors.push(`${field.label} must use YYYY-MM-DD.`);
+      }
+      return date;
+    }
+    case 'integer':
+      return String(parseNonNegativeInteger(value, field.label, errors));
+    case 'money':
+      return formatMoneyCell(value, field.label, errors);
+    case 'status':
+      return normalizeEditStatus(value, errors);
+    case 'text':
+    default:
+      return formatOptionalText(value);
+  }
+}
+
+function isAllowedColumnForSource(column: string, source: BookingEditSource): boolean {
+  if (source === 'airbnb' || source === 'vrbo') {
+    return column >= 'C' && column <= 'U';
+  }
+  return column >= 'B' && column <= 'U';
+}
+
+export function validateBookingEditInput(
+  input: BookingEditInput,
+  existingRow: string[],
+  rowNumber: number,
+  source: BookingEditSource = detectBookingEditSource('', existingRow[1])
+): BookingEditValidationResult {
+  const errors: string[] = [];
+  const protectedErrors: string[] = [];
+  const updates = input.updates || {};
+  const keys = Object.keys(updates);
+
+  if (!Number.isInteger(input.expectedRowIndex) || input.expectedRowIndex !== rowNumber) {
+    errors.push('A matching booking row number is required.');
+  }
+  if (!input.expectedBookingId || cleanText(input.expectedBookingId).toUpperCase() !== cleanText(existingRow[0]).toUpperCase()) {
+    errors.push('The expected Booking ID does not match the target row.');
+  }
+  if (keys.length === 0) {
+    errors.push('At least one booking field is required.');
+  }
+
+  const nextRow = [...existingRow];
+  const cellUpdates: BookingCellUpdate[] = [];
+
+  keys.forEach((key) => {
+    if (PROTECTED_FIELDS.has(key)) {
+      protectedErrors.push(`${key} is protected.`);
+      return;
+    }
+
+    const field = FIELD_TO_COLUMN[key];
+    if (!field) {
+      errors.push(`Unsupported booking field: ${key}.`);
+      return;
+    }
+    if (!isAllowedColumnForSource(field.column, source)) {
+      protectedErrors.push(`${field.label} is protected for this booking source.`);
+      return;
+    }
+
+    const value = valueForField(key, updates[key], errors);
+    nextRow[field.index] = value;
+  });
+
+  const checkIn = normalizeSheetDate(cleanText(nextRow[4]));
+  const checkout = normalizeSheetDate(cleanText(nextRow[5]));
+  if (checkIn && checkout && isIsoDate(checkIn) && isIsoDate(checkout)) {
+    const nights = nightsBetween(checkIn, checkout);
+    if (nights <= 0) {
+      errors.push('Checkout must be after check-in.');
+    } else {
+      nextRow[6] = String(nights);
+    }
+  }
+
+  keys.forEach((key) => {
+    const field = FIELD_TO_COLUMN[key];
+    if (!field || !isAllowedColumnForSource(field.column, source)) return;
+    const current = cleanText(existingRow[field.index]);
+    const next = cleanText(nextRow[field.index]);
+    if (current !== next) {
+      cellUpdates.push({
+        column: field.column,
+        range: `Bookings!${field.column}${rowNumber}`,
+        value: next
+      });
+    }
+  });
+
+  const datesChanged = keys.includes('checkIn') || keys.includes('checkout');
+  if (datesChanged && cleanText(existingRow[6]) !== cleanText(nextRow[6])) {
+    cellUpdates.push({
+      column: 'G',
+      range: `Bookings!G${rowNumber}`,
+      value: cleanText(nextRow[6])
+    });
+  }
+
+  if (protectedErrors.length > 0) {
+    return { ok: false, errors: protectedErrors, code: 'PROTECTED_FIELD', updates: [] };
+  }
+  if (errors.length > 0) {
+    return { ok: false, errors, code: 'VALIDATION_ERROR', updates: [] };
+  }
+
+  return {
+    ok: true,
+    errors: [],
+    updates: cellUpdates,
+    nights: Number(nextRow[6]) || undefined
+  };
+}
+
 export function validateBookingCreateInput(
   input: Partial<BookingCreateInput>,
   existingIds: Iterable<string>
@@ -178,7 +403,10 @@ export function validateBookingCreateInput(
 
   if (!bookingId) errors.push('Booking ID is required.');
   if (bookingId && taken.has(bookingId)) errors.push('Booking ID already exists.');
-  if (!channel) errors.push('Booking channel must be Manual/Direct, Airbnb, or VRBO.');
+  if (!channel) errors.push('Booking channel must be Manual/Direct.');
+  if (channel && channel !== 'Manual/Direct') {
+    errors.push('Airbnb and VRBO bookings are created through the tracker/import workflow. Use Add Direct Booking for direct reservations.');
+  }
   if (!guestName) errors.push('Guest name is required.');
   if (!checkIn) errors.push('Check-in date is required.');
   if (!checkout) errors.push('Checkout date is required.');

@@ -1,17 +1,20 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X, Calendar, Users, PawPrint, MessageSquare, DollarSign,
-  Link, ClipboardList, Info, CheckSquare, ShieldAlert
+  Link, ClipboardList, Info, CheckSquare, ShieldAlert, Edit3, Loader2, Save
 } from 'lucide-react';
 import { Booking, CalendarImport, Task, Turnover } from '../types';
 import { nightsBetween, parseLocalDate } from '../dateUtils';
 import { findRelatedCalendarImports, findRelatedTasks, findRelatedTurnovers } from '../relatedRecords';
+import { BookingEditInput } from '../bookingCreation';
 
 interface BookingDetailsModalProps {
   booking: Booking;
   turnovers: Turnover[];
   tasks: Task[];
   calendarImports: CalendarImport[];
+  canEditBookings: boolean;
+  onSave: (booking: Booking, payload: BookingEditInput) => Promise<void>;
   onClose: () => void;
 }
 
@@ -47,13 +50,78 @@ function EmptyState({ children }: { children: React.ReactNode }) {
   );
 }
 
+type BookingEditDraft = {
+  guestName: string;
+  phoneNumber: string;
+  checkIn: string;
+  checkout: string;
+  guestCount: string;
+  pets: string;
+  status: string;
+  grossRevenue: string;
+  cleaningFee: string;
+  addGuestFee: string;
+  petFee: string;
+  earlyCheckInFee: string;
+  lateCheckoutFee: string;
+  platformFee: string;
+  estPayout: string;
+  payoutDate: string;
+  paymentStatus: string;
+  notes: string;
+};
+
+const MONEY_FIELDS: { key: keyof BookingEditDraft; label: string }[] = [
+  { key: 'grossRevenue', label: 'Gross Revenue' },
+  { key: 'cleaningFee', label: 'Cleaning Fee' },
+  { key: 'addGuestFee', label: 'Additional Guest Fee' },
+  { key: 'petFee', label: 'Pet Fee' },
+  { key: 'earlyCheckInFee', label: 'Early Check-In Fee' },
+  { key: 'lateCheckoutFee', label: 'Late Checkout Fee' },
+  { key: 'platformFee', label: 'Platform Fee' },
+  { key: 'estPayout', label: 'Estimated Payout' }
+];
+
+function draftFromBooking(booking: Booking): BookingEditDraft {
+  return {
+    guestName: booking.guest || '',
+    phoneNumber: booking.phoneNumber || '',
+    checkIn: booking.start || '',
+    checkout: booking.end || '',
+    guestCount: String(booking.guests ?? 0),
+    pets: String(booking.pets ?? 0),
+    status: booking.status || 'pending',
+    grossRevenue: booking.grossRevenue === undefined ? '' : String(booking.grossRevenue),
+    cleaningFee: booking.cleaningFee === undefined ? '' : String(booking.cleaningFee),
+    addGuestFee: booking.addGuestFee === undefined ? '' : String(booking.addGuestFee),
+    petFee: booking.petFee === undefined ? '' : String(booking.petFee),
+    earlyCheckInFee: booking.earlyCheckInFee === undefined ? '' : String(booking.earlyCheckInFee),
+    lateCheckoutFee: booking.lateCheckoutFee === undefined ? '' : String(booking.lateCheckoutFee),
+    platformFee: booking.platformFee === undefined ? '' : String(booking.platformFee),
+    estPayout: booking.estPayout === undefined ? '' : String(booking.estPayout),
+    payoutDate: booking.payoutDate || '',
+    paymentStatus: booking.paymentStatus || '',
+    notes: booking.notes || ''
+  };
+}
+
+function EditLabel({ children }: { children: React.ReactNode }) {
+  return <span className="text-[10px] font-bold text-[#6f7489] uppercase tracking-wider">{children}</span>;
+}
+
 export default function BookingDetailsModal({
   booking,
   turnovers,
   tasks,
   calendarImports,
+  canEditBookings,
+  onSave,
   onClose
 }: BookingDetailsModalProps) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState<BookingEditDraft>(() => draftFromBooking(booking));
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const relatedTurnovers = findRelatedTurnovers(booking, turnovers);
   const relatedTasks = findRelatedTasks(booking, tasks, relatedTurnovers);
   const relatedCalendarImports = findRelatedCalendarImports(booking, calendarImports);
@@ -88,6 +156,48 @@ export default function BookingDetailsModal({
 
   const channelInfo = getSourceStyles(booking.source);
   const primaryTurnover = relatedTurnovers[0];
+  const normalizedChannel = String(booking.channel || '').toLowerCase();
+  const isPlatformBooking = booking.source === 'airbnb' ||
+    booking.source === 'vrbo' ||
+    normalizedChannel.includes('airbnb') ||
+    normalizedChannel.includes('vrbo');
+
+  useEffect(() => {
+    setDraft(draftFromBooking(booking));
+    setIsEditing(false);
+    setSaveError(null);
+  }, [booking]);
+
+  const updateDraft = (key: keyof BookingEditDraft, value: string) => {
+    setDraft(current => ({ ...current, [key]: value }));
+    setSaveError(null);
+  };
+
+  const handleCancelEdit = () => {
+    setDraft(draftFromBooking(booking));
+    setIsEditing(false);
+    setSaveError(null);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!canEditBookings || !booking.rowIndex || isSaving) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await onSave(booking, {
+        expectedBookingId: booking.id,
+        expectedRowIndex: booking.rowIndex,
+        updates: draft
+      });
+      setIsEditing(false);
+    } catch (error: any) {
+      setSaveError(error.message || 'Could not save the booking.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const previewNights = draft.checkIn && draft.checkout ? nightsBetween(draft.checkIn, draft.checkout) : nights;
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
@@ -131,6 +241,110 @@ export default function BookingDetailsModal({
                   <span className="font-mono font-bold">{nights} overnight {nights === 1 ? 'night' : 'nights'}</span>
                 </div>
               </div>
+
+              {isEditing && (
+                <div className="bg-white border border-[#e8e4da] p-4 rounded-lg shadow-2xs">
+                  <div className="pb-2 border-b border-[#f3f1eb] mb-3">
+                    <span className="text-[10px] font-bold text-[#c47a3a] uppercase tracking-wider block">Edit Booking Fields</span>
+                    <p className="text-[11px] text-[#6070b0] font-semibold mt-1">
+                      Booking ID is locked after creation to preserve linked turnover and reconciliation records.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="flex flex-col gap-1.5">
+                      <EditLabel>Booking ID</EditLabel>
+                      <div className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-mono font-bold text-[#8a90a6]">
+                        {booking.id}
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                      <EditLabel>Channel</EditLabel>
+                      <div className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#8a90a6]">
+                        {booking.channel || channelInfo.label}
+                      </div>
+                    </div>
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Guest Name</EditLabel>
+                      <input value={draft.guestName} onChange={(event) => updateDraft('guestName', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Phone Number</EditLabel>
+                      <input value={draft.phoneNumber} onChange={(event) => updateDraft('phoneNumber', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Check-In</EditLabel>
+                      <input type="date" value={draft.checkIn} onChange={(event) => updateDraft('checkIn', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-mono font-bold text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Checkout</EditLabel>
+                      <input type="date" value={draft.checkout} onChange={(event) => updateDraft('checkout', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-mono font-bold text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Guest Count</EditLabel>
+                      <input type="number" min="0" step="1" value={draft.guestCount} onChange={(event) => updateDraft('guestCount', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Pets</EditLabel>
+                      <input type="number" min="0" step="1" value={draft.pets} onChange={(event) => updateDraft('pets', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Status</EditLabel>
+                      <select value={draft.status} onChange={(event) => updateDraft('status', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#1a1a2e] outline-none focus:border-[#4263eb]">
+                        <option value="pending">Pending</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="cancelled">Cancelled</option>
+                      </select>
+                    </label>
+                    <div className="flex flex-col gap-1.5">
+                      <EditLabel>Nights</EditLabel>
+                      <div className="bg-[#f8f9ff] border border-[#e4e8f5] rounded p-2.5 text-xs font-mono font-bold text-[#6070b0]">
+                        {previewNights > 0 ? previewNights : 'Calculated on save'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
+                    {MONEY_FIELDS.map(field => (
+                      <label key={field.key} className="flex flex-col gap-1.5">
+                        <EditLabel>{field.label}</EditLabel>
+                        <input inputMode="decimal" value={draft[field.key]} onChange={(event) => updateDraft(field.key, event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-mono text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Payout Date</EditLabel>
+                      <input value={draft.payoutDate} onChange={(event) => updateDraft('payoutDate', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-mono text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <EditLabel>Payment Status</EditLabel>
+                      <input value={draft.paymentStatus} onChange={(event) => updateDraft('paymentStatus', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs text-[#1a1a2e] outline-none focus:border-[#4263eb]" />
+                    </label>
+                    <label className="flex flex-col gap-1.5 sm:col-span-2">
+                      <EditLabel>Notes</EditLabel>
+                      <textarea value={draft.notes} onChange={(event) => updateDraft('notes', event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-3 text-xs text-[#1a1a2e] min-h-[76px] w-full resize-none outline-none focus:border-[#4263eb]" />
+                    </label>
+                  </div>
+
+                  <div className="mt-3 bg-[#f8f9ff] border border-[#e4e8f5] rounded p-3 text-[11px] text-[#6070b0] font-semibold flex items-start gap-2">
+                    <Info className="w-4 h-4 text-[#4263eb] shrink-0 mt-0.5" />
+                    <span>
+                      {isPlatformBooking
+                        ? 'Platform booking. Creation is managed outside the app, but booking fields C:U can be adjusted here.'
+                        : 'Direct booking. This booking can be managed from the app; Channel is shown read-only to avoid source changes.'}
+                    </span>
+                  </div>
+
+                  {saveError && (
+                    <div className="mt-3 bg-[#fff5f5] border border-[#ffc9c9] p-3 rounded-lg flex items-start gap-2 text-xs text-[#ff6b6b] font-bold">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{saveError}</span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="bg-white border border-[#e8e4da] p-4 rounded-lg shadow-2xs">
                 <div className="pb-2 border-b border-[#f3f1eb] mb-3">
@@ -301,15 +515,51 @@ export default function BookingDetailsModal({
         <div className="px-6 py-4 bg-[#f1efe8] border-t border-[#e8e4da] flex justify-between items-center gap-2 flex-shrink-0">
           <div className="flex items-center gap-1.5 text-[10px] text-[#7080b0] font-bold uppercase tracking-wider">
             <CheckSquare className="w-3.5 h-3.5" />
-            <span>Read-only Sheet record</span>
+            <span>{isEditing ? 'Protected edit mode' : 'Read-only Sheet record'}</span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-5 py-2 border border-gray-300 text-xs text-[#555] font-bold bg-white hover:bg-gray-100 rounded-lg cursor-pointer"
-          >
-            Dismiss
-          </button>
+          <div className="flex items-center gap-2">
+            {isEditing ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  disabled={isSaving}
+                  className="px-5 py-2 border border-gray-300 text-xs text-[#555] font-bold bg-white hover:bg-gray-100 disabled:opacity-50 rounded-lg cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveEdit}
+                  disabled={!canEditBookings || isSaving}
+                  className="px-5 py-2 bg-[#4263eb] hover:bg-[#3b5bdb] disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg cursor-pointer flex items-center gap-1.5"
+                >
+                  {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  Save
+                </button>
+              </>
+            ) : (
+              <>
+                {canEditBookings && booking.rowIndex && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditing(true)}
+                    className="px-5 py-2 bg-[#1a1d2e] hover:bg-[#252a48] text-white text-xs font-bold rounded-lg cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Edit Booking
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-5 py-2 border border-gray-300 text-xs text-[#555] font-bold bg-white hover:bg-gray-100 rounded-lg cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

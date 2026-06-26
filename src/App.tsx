@@ -13,7 +13,7 @@ import { ShieldAlert, Search, Loader2, RefreshCw, Database, AlertTriangle } from
 import { formatCurrency, isRevenueEligibleBooking } from './bookingMetrics';
 import { nightsBetween } from './dateUtils';
 import { matchesBookingControls } from './bookingFilters';
-import { BookingCreateInput } from './bookingCreation';
+import { BookingCreateInput, BookingEditInput } from './bookingCreation';
 
 export default function App() {
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -229,6 +229,27 @@ export default function App() {
     await loadSheetsData();
     setShowAddBookingModal(false);
     setAppMessage({ type: 'success', text: `Booking added${result.bookingId ? `: ${result.bookingId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleEditBooking = async (booking: Booking, payload: BookingEditInput) => {
+    const response = await fetch(`/api/bookings/${encodeURIComponent(booking.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; bookingId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable booking edits.'
+        : result?.code === 'PROTECTED_FIELD'
+          ? 'That field is protected for this booking.'
+          : 'Could not save the booking.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setSelectedBooking(null);
+    setAppMessage({ type: 'success', text: `Booking saved${result.bookingId ? `: ${result.bookingId}` : ''}.` });
     window.setTimeout(() => setAppMessage(null), 4000);
   };
 
@@ -469,7 +490,7 @@ export default function App() {
         )}
 
         {!isLoading && !usingLiveData && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#fafafa]">
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#fafafa]">
             <div className="bg-white border border-[#eef0f8] rounded-xl shadow-sm max-w-md mx-4 p-6 text-center">
               <Database className="w-10 h-10 text-[#4263eb] mx-auto mb-3" />
               <h3 className="text-sm font-black text-[#1a1a2e] uppercase tracking-wider">Connect Google Sheets</h3>
@@ -497,11 +518,13 @@ export default function App() {
       />
 
       {selectedBooking && (
-        <BookingDetailsModal 
+        <BookingDetailsModal
           booking={selectedBooking}
           turnovers={turnovers}
           tasks={tasks}
           calendarImports={calendarImports}
+          canEditBookings={usingLiveData && hasWriteScope === true}
+          onSave={handleEditBooking}
           onClose={() => setSelectedBooking(null)}
         />
       )}

@@ -6,7 +6,7 @@ import { parseBookingRow, parseCurrency, parseTaskRow, parseTurnoverRow } from '
 import { Booking, CalendarImport } from './types';
 import { evaluatePropertyStatus, evaluateTurnoverPill } from './statusDecision';
 import { calculateTurnoverStatus, findMatchingTurnover } from './turnoverUtils';
-import { generateBookingId, generateManualBookingId, validateBookingCreateInput, validateManualBookingCreateInput } from './bookingCreation';
+import { detectBookingEditSource, generateBookingId, generateManualBookingId, validateBookingCreateInput, validateBookingEditInput, validateManualBookingCreateInput } from './bookingCreation';
 
 function row(values: Record<number, string>): string[] {
   const result: string[] = [];
@@ -271,14 +271,14 @@ const manualBookingCreate = validateBookingCreateInput({
 }, ['BK-100']);
 assert.equal(manualBookingCreate.ok, true);
 assert.equal(manualBookingCreate.nights, 3);
-assert.equal(manualBookingCreate.row?.length, 29);
+assert.equal(manualBookingCreate.row?.length, 21);
 assert.equal(manualBookingCreate.row?.[0], 'MAN-20260622-010');
 assert.equal(manualBookingCreate.row?.[1], 'Manual/Direct');
 assert.equal(manualBookingCreate.row?.[6], '3');
 assert.equal(manualBookingCreate.row?.[10], '1200');
 assert.equal(manualBookingCreate.row?.[11], '');
 assert.equal(manualBookingCreate.row?.[17], '1125');
-assert.equal(manualBookingCreate.row?.[23], 'manual');
+assert.equal(manualBookingCreate.row?.[20], 'Late arrival');
 
 const airbnbBookingCreate = validateBookingCreateInput({
   bookingId: 'AIR-20260622-010',
@@ -288,9 +288,8 @@ const airbnbBookingCreate = validateBookingCreateInput({
   checkout: '2026-07-04',
   status: 'pending'
 }, []);
-assert.equal(airbnbBookingCreate.ok, true);
-assert.equal(airbnbBookingCreate.row?.[1], 'Airbnb');
-assert.equal(airbnbBookingCreate.row?.[23], 'airbnb');
+assert.equal(airbnbBookingCreate.ok, false);
+assert.match(airbnbBookingCreate.errors.join(' '), /tracker\/import workflow/);
 
 const vrboBookingCreate = validateBookingCreateInput({
   bookingId: 'VRB-20260622-010',
@@ -300,9 +299,8 @@ const vrboBookingCreate = validateBookingCreateInput({
   checkout: '2026-07-04',
   status: 'pending'
 }, []);
-assert.equal(vrboBookingCreate.ok, true);
-assert.equal(vrboBookingCreate.row?.[1], 'VRBO');
-assert.equal(vrboBookingCreate.row?.[23], 'vrbo');
+assert.equal(vrboBookingCreate.ok, false);
+assert.match(vrboBookingCreate.errors.join(' '), /tracker\/import workflow/);
 
 const duplicateManualBooking = validateManualBookingCreateInput({
   bookingId: 'MAN-20260622-010',
@@ -323,7 +321,7 @@ const blockedChannelBooking = validateBookingCreateInput({
   status: 'pending'
 }, []);
 assert.equal(blockedChannelBooking.ok, false);
-assert.match(blockedChannelBooking.errors.join(' '), /Manual\/Direct, Airbnb, or VRBO/);
+assert.match(blockedChannelBooking.errors.join(' '), /Manual\/Direct/);
 
 const invalidDateManualBooking = validateManualBookingCreateInput({
   bookingId: 'MAN-20260622-011',
@@ -346,4 +344,111 @@ const invalidMoneyManualBooking = validateManualBookingCreateInput({
 assert.equal(invalidMoneyManualBooking.ok, false);
 assert.match(invalidMoneyManualBooking.errors.join(' '), /Estimated payout/);
 
-console.log('v0.4-v0.7 validation tests passed');
+const directEditRow = row({
+  0: 'MAN-20260622-010',
+  1: 'Manual/Direct',
+  2: 'Manual Guest',
+  4: '2026-07-01',
+  5: '2026-07-04',
+  6: '3',
+  7: '2',
+  8: '0',
+  9: 'confirmed'
+});
+
+const directEdit = validateBookingEditInput({
+  expectedBookingId: 'MAN-20260622-010',
+  expectedRowIndex: 24,
+  updates: {
+    guestName: 'Updated Guest',
+    checkIn: '2026-07-02',
+    checkout: '2026-07-06',
+    grossRevenue: '1300',
+    guestCount: '3'
+  }
+}, directEditRow, 24, detectBookingEditSource('', directEditRow[1]));
+assert.equal(directEdit.ok, true);
+assert.deepEqual(directEdit.updates.map(update => update.range), [
+  'Bookings!C24',
+  'Bookings!E24',
+  'Bookings!F24',
+  'Bookings!K24',
+  'Bookings!H24',
+  'Bookings!G24'
+]);
+assert.equal(directEdit.nights, 4);
+
+const bookingIdEdit = validateBookingEditInput({
+  expectedBookingId: 'MAN-20260622-010',
+  expectedRowIndex: 24,
+  updates: { bookingId: 'MAN-CHANGED' }
+}, directEditRow, 24, 'manual');
+assert.equal(bookingIdEdit.ok, false);
+assert.equal(bookingIdEdit.code, 'PROTECTED_FIELD');
+
+const protectedFormulaEdit = validateBookingEditInput({
+  expectedBookingId: 'MAN-20260622-010',
+  expectedRowIndex: 24,
+  updates: { source: 'manual', calendarUid: 'CAL-1' }
+}, directEditRow, 24, 'manual');
+assert.equal(protectedFormulaEdit.ok, false);
+assert.equal(protectedFormulaEdit.code, 'PROTECTED_FIELD');
+
+const airbnbEditRow = row({
+  0: 'AIR-20260622-010',
+  1: 'Airbnb',
+  2: 'Air Guest',
+  4: '2026-07-01',
+  5: '2026-07-04',
+  6: '3'
+});
+const airbnbEdit = validateBookingEditInput({
+  expectedBookingId: 'AIR-20260622-010',
+  expectedRowIndex: 25,
+  updates: { guestName: 'Air Updated', notes: 'Adjusted', channel: 'Manual/Direct' }
+}, airbnbEditRow, 25, detectBookingEditSource('', airbnbEditRow[1]));
+assert.equal(airbnbEdit.ok, false);
+assert.equal(airbnbEdit.code, 'PROTECTED_FIELD');
+assert.match(airbnbEdit.errors.join(' '), /Channel/);
+
+const vrboEditRow = row({
+  0: 'VRB-20260622-010',
+  1: 'VRBO',
+  2: 'Vrbo Guest',
+  4: '2026-07-01',
+  5: '2026-07-04',
+  6: '3'
+});
+const vrboEdit = validateBookingEditInput({
+  expectedBookingId: 'VRB-20260622-010',
+  expectedRowIndex: 26,
+  updates: { guestName: 'Vrbo Updated', notes: 'Adjusted' }
+}, vrboEditRow, 26, detectBookingEditSource('', vrboEditRow[1]));
+assert.equal(vrboEdit.ok, true);
+assert.deepEqual(vrboEdit.updates.map(update => update.range), ['Bookings!C26', 'Bookings!U26']);
+
+const invalidEditDates = validateBookingEditInput({
+  expectedBookingId: 'MAN-20260622-010',
+  expectedRowIndex: 24,
+  updates: { checkout: '2026-07-01' }
+}, directEditRow, 24, 'manual');
+assert.equal(invalidEditDates.ok, false);
+assert.match(invalidEditDates.errors.join(' '), /Checkout must be after check-in/);
+
+const invalidEditMoney = validateBookingEditInput({
+  expectedBookingId: 'MAN-20260622-010',
+  expectedRowIndex: 24,
+  updates: { estPayout: '-5' }
+}, directEditRow, 24, 'manual');
+assert.equal(invalidEditMoney.ok, false);
+assert.match(invalidEditMoney.errors.join(' '), /Estimated payout/);
+
+const invalidEditInteger = validateBookingEditInput({
+  expectedBookingId: 'MAN-20260622-010',
+  expectedRowIndex: 24,
+  updates: { pets: '1.5' }
+}, directEditRow, 24, 'manual');
+assert.equal(invalidEditInteger.ok, false);
+assert.match(invalidEditInteger.errors.join(' '), /Pets/);
+
+console.log('v0.4-v0.7.1 validation tests passed');
