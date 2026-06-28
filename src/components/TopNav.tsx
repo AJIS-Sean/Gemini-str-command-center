@@ -46,21 +46,21 @@ export default function TopNav({
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
   return (
-    <header className="relative flex-shrink-0 bg-[#1a1d2e] px-5 h-[52px] flex justify-between items-center z-30 shadow-md border-b border-[#252a48]">
+    <header className="relative flex-shrink-0 bg-[#1a1d2e] px-3 sm:px-5 py-2 min-h-[52px] flex flex-wrap justify-between items-center gap-2 z-30 shadow-md border-b border-[#252a48]">
       {/* Left Identity Group */}
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 md:flex-none">
         <div className="w-[30px] h-[30px] bg-[#4263eb] rounded-[7px] flex items-center justify-center flex-shrink-0 text-[15px] shadow-sm transform hover:scale-105 transition-transform">
           🏠
         </div>
         <div className="min-w-0">
-          <div className="text-white text-[15px] font-bold leading-tight select-none flex items-center gap-2">
+          <div className="text-white text-sm sm:text-[15px] font-bold leading-tight select-none flex items-center gap-2">
             <span className="truncate">STR Command Center</span>
             
             {/* Live Sheets vs Offline Indicator */}
             {usingLiveData ? (
               <span className="text-[9px] font-black tracking-wide uppercase px-1.5 py-0.5 rounded-full bg-[#e0f0e8] text-[#2d7e5c] border border-[#2d7e5c]/20 flex items-center gap-1 shrink-0" title="Connected to Google Sheets API live">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#2d7e5c] animate-pulse"></span>
-                <span>Sheets Live</span>
+                <span className="hidden min-[390px]:inline">Sheets Live</span>
               </span>
             ) : (
               <span 
@@ -68,7 +68,7 @@ export default function TopNav({
                 title={sheetError ? `Google Sheet unavailable: ${sheetError}` : "Google Sheets connection is not active."}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-                <span>Sheet Offline</span>
+                <span className="hidden min-[390px]:inline">Sheet Offline</span>
               </span>
             )}
           </div>
@@ -79,8 +79,8 @@ export default function TopNav({
       </div>
 
       {/* Middle/Right Quick-Access Group */}
-      <div className="flex gap-2.5 items-center min-w-0">
-        <nav className="hidden md:flex items-center gap-1 bg-[#252a48] border border-[#363c6a] rounded-lg p-0.5 shadow-inner" aria-label="Primary navigation">
+      <div className="flex flex-wrap justify-end gap-2 items-center min-w-0 flex-1 md:flex-none">
+        <nav className="order-3 basis-full md:order-none md:basis-auto flex items-center gap-1 bg-[#252a48] border border-[#363c6a] rounded-lg p-0.5 shadow-inner overflow-x-auto max-w-full" aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeRoute === item.route;
@@ -89,7 +89,7 @@ export default function TopNav({
                 key={item.route}
                 type="button"
                 onClick={() => onNavigate(item.route)}
-                className={`h-7 px-2 rounded-md flex items-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer ${
+                className={`h-7 px-2 rounded-md flex items-center gap-1.5 text-[11px] font-bold transition-all active:scale-95 cursor-pointer shrink-0 ${
                   isActive
                     ? 'bg-[#4263eb] text-white shadow-sm'
                     : 'text-[#8899cc] hover:text-white hover:bg-[#30375e]'
@@ -105,7 +105,7 @@ export default function TopNav({
         </nav>
 
         {/* Real-time search query box */}
-        <div className="hidden sm:flex relative bg-[#252a48] border border-[#363c6a] rounded-lg items-center gap-2 px-3 py-1.5 w-[240px] focus-within:border-[#4263eb] focus-within:ring-1 focus-within:ring-[#4263eb] transition-all">
+        <div className="hidden lg:flex relative bg-[#252a48] border border-[#363c6a] rounded-lg items-center gap-2 px-3 py-1.5 w-[240px] focus-within:border-[#4263eb] focus-within:ring-1 focus-within:ring-[#4263eb] transition-all">
           <Search className="text-[#5b6696] w-4 h-4 flex-shrink-0" />
           <input
             type="text"

@@ -32,6 +32,17 @@ function routeFromPathname(pathname: string): AppRoute {
   return match?.[0] || 'calendar';
 }
 
+function bookingSourceClasses(source: Booking['source']) {
+  if (source === 'airbnb') return 'bg-[#ffdcdc] text-[#ff6b6b] border-[#ff6b6b]';
+  if (source === 'vrbo') return 'bg-[#e0e8ff] text-[#5c7cfa] border-[#5c7cfa]';
+  if (source === 'blocked') return 'bg-gray-150 text-[#888] border-gray-400';
+  return 'bg-[#fff4d1] text-[#c47a3a] border-[#e8c97a]';
+}
+
+function bookingSourceLabel(source: Booking['source']) {
+  return source === 'unknown' ? 'unknown' : source;
+}
+
 function WorkspacePanel({ route, tasks }: { route: 'tasks' | 'reports'; tasks: Task[] }) {
   const meta = {
     tasks: {
@@ -105,9 +116,6 @@ export default function App() {
   const [showAddBookingModal, setShowAddBookingModal] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [selectedTurnover, setSelectedTurnover] = useState<DerivedTurnover | null>(null);
-
-  // Layout resolution tracking
-  const [isDesktopSize, setIsDesktopSize] = useState(true);
 
   const todayDate = new Date();
   todayDate.setHours(0, 0, 0, 0);
@@ -238,15 +246,6 @@ export default function App() {
 
     return () => window.clearInterval(refreshInterval);
   }, [usingLiveData, showSettingsModal, showAddBookingModal, selectedBooking, selectedTurnover]);
-
-  useEffect(() => {
-    const handleResize = () => {
-      setIsDesktopSize(window.innerWidth >= 1024);
-    };
-    handleResize(); // run once
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // Automatic scrolling on mount so today's week has focus
   useEffect(() => {
@@ -415,27 +414,7 @@ export default function App() {
   const filteredListBookings = bookings.filter((b) => matchesBookingControls(b, activeTab, searchQuery));
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-white text-[#1a1a2e] font-sans">
-      
-      {/* 1024px Screen Resolution Optimization Alert Header Banner */}
-      {!isDesktopSize && (
-        <div className="bg-[#e8c97a] text-[#5a3e00] px-4 py-2 flex items-center justify-between text-xs font-semibold gap-3 z-50 shadow-sm shrink-0">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="w-4 h-4 text-[#c47a3a] flex-shrink-0" />
-            <span>
-              <strong>STR Command Center</strong> is desktop-optimized (1024px+). Some features may look better on a wider viewport.
-            </span>
-          </div>
-          <button 
-            onClick={() => setIsDesktopSize(true)} 
-            className="bg-black/10 hover:bg-black/20 text-[#5a3e00] font-bold px-2 py-0.5 rounded cursor-pointer"
-            title="Dismiss temporary notification"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
+    <div className="flex flex-col h-[100dvh] overflow-hidden bg-white text-[#1a1a2e] font-sans">
       {/* ZONE 1: Navy App navigation header bar */}
       <TopNav 
         searchQuery={searchQuery}
@@ -450,10 +429,10 @@ export default function App() {
 
       {/* Warning banner when Google Sheets data is unavailable */}
       {!usingLiveData && !isLoading && (
-        <div className="bg-amber-50 border-b border-amber-200 px-5 py-2 flex items-center justify-between gap-4 z-20 shrink-0 text-xs">
-          <div className="flex items-center gap-2 text-amber-800">
+        <div className="bg-amber-50 border-b border-amber-200 px-3 sm:px-5 py-2 flex items-center justify-between gap-3 z-20 shrink-0 text-xs">
+          <div className="flex items-center gap-2 text-amber-800 min-w-0">
             <ShieldAlert className="w-4 h-4 text-amber-600 flex-shrink-0" />
-            <span>
+            <span className="truncate">
               <strong>Google Sheet unavailable:</strong> Reservation data is hidden until the Sheet connection is restored. {sheetErrorCode ? `(${sheetErrorCode}) ` : ''}{sheetError || "No data source is connected."}
             </span>
           </div>
@@ -467,7 +446,7 @@ export default function App() {
       )}
 
       {warnings.length > 0 && !isLoading && (
-        <div className="bg-[#fff8e6] border-b border-[#f0d48a] px-5 py-2 flex items-center justify-between gap-4 z-20 shrink-0 text-xs">
+        <div className="bg-[#fff8e6] border-b border-[#f0d48a] px-3 sm:px-5 py-2 flex items-center justify-between gap-3 z-20 shrink-0 text-xs">
           <div className="flex items-center gap-2 text-[#7a5600] min-w-0">
             <AlertTriangle className="w-4 h-4 text-[#c47a3a] flex-shrink-0" />
             <span className="truncate">
@@ -482,7 +461,7 @@ export default function App() {
       )}
 
       {appMessage && (
-        <div className={`border-b px-5 py-2 flex items-center justify-between gap-4 z-20 shrink-0 text-xs ${
+        <div className={`border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-3 z-20 shrink-0 text-xs ${
           appMessage.type === 'success'
             ? 'bg-[#f0fbf5] border-[#bfe7cf] text-[#2d7e5c]'
             : 'bg-[#fff5f5] border-[#ffc9c9] text-[#ff6b6b]'
@@ -521,15 +500,17 @@ export default function App() {
 
       {/* Secondary layout day-header labels (Sun - Sat) */}
       {activeRoute === 'calendar' && viewFormat === 'calendar' && (
-        <div className="flex-shrink-0 grid grid-cols-7 bg-[#f8f9ff] border-b border-[#eef0f8] py-1 shadow-xs select-none">
-          {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((day) => (
-            <span 
-              key={day} 
-              className="text-center text-[10px] font-bold text-[#9aa0c8] tracking-wider py-1 font-mono"
-            >
-              {day}
-            </span>
-          ))}
+        <div className="flex-shrink-0 bg-[#f8f9ff] border-b border-[#eef0f8] shadow-xs select-none">
+          <div className="grid grid-cols-7 py-1">
+            {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((day) => (
+              <span
+                key={day}
+                className="text-center text-[10px] font-bold text-[#9aa0c8] tracking-wider py-1 font-mono"
+              >
+                {day}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 
@@ -573,14 +554,14 @@ export default function App() {
           />
         ) : (
           /* Clean fully functional alternate List View table with live status actions */
-          <div className="absolute inset-0 p-6 overflow-y-auto bg-[#fafafa]">
+          <div className="absolute inset-0 p-2 sm:p-6 overflow-y-auto overflow-x-hidden str-scroller bg-[#fafafa]">
             <div className="max-w-4xl mx-auto bg-white rounded-xl shadow-xs border border-[#eef0f8] overflow-hidden">
-              <div className="bg-[#1a1d2e] px-6 py-4 flex justify-between items-center text-white">
-                <div>
+              <div className="bg-[#1a1d2e] px-3 py-3 sm:px-6 sm:py-4 flex justify-between items-center gap-3 text-white">
+                <div className="min-w-0">
                   <h3 className="text-sm font-bold uppercase tracking-wider">Reservation List</h3>
-                  <p className="text-[10px] text-[#8a90a6] mt-0.5 font-medium">Booking records sorted by check-in date</p>
+                  <p className="text-[10px] text-[#8a90a6] mt-0.5 font-medium truncate">Booking records sorted by check-in date</p>
                 </div>
-                <div className="text-[11px] bg-[#4263eb] text-white px-3 py-1 rounded-full font-bold">
+                <div className="text-[10px] sm:text-[11px] bg-[#4263eb] text-white px-2 sm:px-3 py-1 rounded-full font-bold whitespace-nowrap">
                   {filteredListBookings.length} bookings found
                 </div>
               </div>
@@ -592,8 +573,62 @@ export default function App() {
                   <p className="text-xs mt-1">Try resetting filters or searching with different keyphrases.</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto text-[11px]">
-                  <table className="w-full text-left border-collapse">
+                <>
+                  <div className="md:hidden divide-y divide-[#eef0f8]">
+                    {filteredListBookings.map((bk) => {
+                      const nightsCount = bk.nights || nightsBetween(bk.start, bk.end);
+                      const showEstimatedPayout = isRevenueEligibleBooking(bk) && bk.estPayout !== undefined;
+                      const partyLabel = bk.source !== 'blocked'
+                        ? `${bk.guests > 0 ? `${bk.guests} guests` : 'Not listed'}${bk.pets > 0 ? ` · ${bk.pets} pets` : ''}`
+                        : 'Maintenance';
+                      return (
+                        <button
+                          key={bk.id}
+                          type="button"
+                          onClick={() => setSelectedBooking(bk)}
+                          className="w-full text-left p-3 bg-white hover:bg-[#fbfbff] transition-colors"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-black text-[13px] text-[#1a1a2e] truncate">{bk.guest}</span>
+                                <span className={`shrink-0 text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded tracking-wider border ${bookingSourceClasses(bk.source)}`}>
+                                  {bookingSourceLabel(bk.source)}
+                                </span>
+                              </div>
+                              <div className="mt-1 text-[10px] font-bold text-[#6070b0] truncate">
+                                {bk.start} to {bk.end} · {nightsCount}n
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="text-[11px] font-black text-[#4263eb]">
+                                {showEstimatedPayout ? formatCurrency(bk.estPayout || 0) : 'No payout'}
+                              </div>
+                              <div className="text-[9px] font-black uppercase text-[#9aa0c8] mt-0.5">
+                                Inspect
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-2 grid grid-cols-[1fr_auto] gap-2 items-end">
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-bold text-[#1a1a2e] truncate">{partyLabel}</div>
+                              {bk.notes && (
+                                <p className="text-[10px] text-[#8a90a6] truncate font-medium italic mt-0.5">
+                                  "{bk.notes}"
+                                </p>
+                              )}
+                            </div>
+                            <span className="text-[9px] font-bold text-[#8a90a6] bg-[#f8f9ff] border border-[#eef0f8] px-2 py-1 rounded">
+                              {bk.status}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="hidden md:block overflow-x-auto text-[11px] str-scroller">
+                  <table className="w-full min-w-[860px] text-left border-collapse">
                     <thead>
                       <tr className="bg-[#f8f9ff] text-[#9aa0c8] uppercase font-bold border-b border-[#eef0f8]">
                         <th className="p-4 py-3">Guest / Action</th>
@@ -625,13 +660,8 @@ export default function App() {
                               )}
                             </td>
                             <td className="p-4 py-3.5 select-none">
-                              <span className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded tracking-wider border ${
-                                bk.source === 'airbnb' ? 'bg-[#ffdcdc] text-[#ff6b6b] border-[#ff6b6b]' :
-                                bk.source === 'vrbo' ? 'bg-[#e0e8ff] text-[#5c7cfa] border-[#5c7cfa]' :
-                                bk.source === 'blocked' ? 'bg-gray-150 text-[#888] border-gray-400' :
-                                'bg-[#fff4d1] text-[#c47a3a] border-[#e8c97a]'
-                              }`}>
-                                {bk.source === 'unknown' ? 'unknown' : bk.source}
+                              <span className={`text-[9px] font-extrabold uppercase px-2 py-0.5 rounded tracking-wider border ${bookingSourceClasses(bk.source)}`}>
+                                {bookingSourceLabel(bk.source)}
                               </span>
                             </td>
                             <td className="p-4 py-3.5 font-mono text-[#1a1a2e]">
@@ -665,6 +695,7 @@ export default function App() {
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </div>
           </div>

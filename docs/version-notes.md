@@ -134,6 +134,30 @@ Key outcomes:
 
 Result: The calendar remains familiar, but operational signals are clearer and easier to scan.
 
+### v0.8.3 - Mobile Calendar Optimization
+
+v0.8.3 makes the calendar area usable on phone-sized screens without sideways scrolling.
+
+Key outcomes:
+
+* Header navigation wraps into a compact mobile layout while preserving the same major app routes.
+* Property status KPI cards can collapse on mobile.
+* Collapsed mobile status still shows three mini metrics: nights left, readiness, and check-in countdown.
+* Calendar controls fit on mobile with icon-only Add Direct Booking and Refresh buttons.
+* Calendar day headers and the calendar grid fit the mobile viewport without horizontal scrolling.
+* Booking and turnover bars use tighter mobile spacing, labels, and heights.
+* Footer occupancy summary is compressed on mobile.
+* Reservation List view now uses stacked compact booking rows on mobile instead of the desktop table.
+* Desktop List view keeps the full operational table.
+* App scroll containers hide inactive scrollbars so mobile screen space is not consumed by scrollbar gutters.
+* Hours and Expenses pages received matching mobile padding and overflow polish, without changing their data or write behavior.
+
+Validation:
+
+* TypeScript lint passes.
+* Production build passes.
+* Calendar and List views were checked at a 390px mobile viewport with no horizontal document overflow.
+
 ### v0.8.2 - Expense Edit/Delete
 
 v0.8.2 streamlines the Expenses page and adds focused edit/delete support for expense rows.
@@ -277,13 +301,13 @@ The app remains desktop-first and operationally focused, with no unrelated write
 
 ## Current Version
 
-**v0.8.2 - Expense Edit/Delete**
+**v0.8.3 - Mobile Calendar Optimization**
 
 ## Current State
 
-The app is now a desktop-first STR Command Center connected to the Google Sheet through Google OAuth, with controlled write workflows for Direct booking creation, guarded booking edits, append-only Hours logging, expense add/edit/delete support, app-managed turnover sync, and linked turnover checklist rows.
+The app is now an STR Command Center connected to the Google Sheet through Google OAuth, with controlled write workflows for Direct booking creation, guarded booking edits, append-only Hours logging, expense add/edit/delete support, app-managed turnover sync, and linked turnover checklist rows. Calendar and List views include mobile-optimized layouts that avoid sideways scrolling.
 
-The current app should be treated as the v0.8.2 baseline. Task data, calendar imports, formula/system booking columns, Booking IDs, derived turnover bars, existing Hours rows, and the derived Expense Tax Category column remain protected from broad writes.
+The current app should be treated as the v0.8.3 baseline. Task data, calendar imports, formula/system booking columns, Booking IDs, derived turnover bars, existing Hours rows, and the derived Expense Tax Category column remain protected from broad writes.
 
 ## Current Capabilities
 
@@ -335,7 +359,9 @@ The current app should be treated as the v0.8.2 baseline. Task data, calendar im
 * Add Expense modal appends app-entered values to `Expenses!A:H` and writes Notes to `J` when write scope is available.
 * Expense rows can be edited with precise updates to `B:H` and `J`; Expense ID and derived Tax Category are not edited by the app.
 * Expense rows can be deleted by removing the matched `Expenses` row after lookup by Expense ID.
-* App remains desktop-first.
+* Calendar and List views are optimized for phone-sized screens without horizontal page scrolling.
+* Property KPI cards can collapse on mobile while preserving compact mini metrics.
+* App scroll containers hide inactive scrollbars to preserve mobile space.
 * No mobile/PWA, email parsing, ICS parsing, booking delete, task writes, or hours edit/delete workflows have been added.
 
 ## Current Visual Direction

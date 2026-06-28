@@ -1,5 +1,5 @@
-import React from 'react';
-import { PawPrint, Users } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronDown, PawPrint, Users } from 'lucide-react';
 import { Booking, CalendarImport, DerivedTurnover, SheetSettings, Turnover, Task } from '../types';
 import { nightsBetween, parseLocalDate } from '../dateUtils';
 import { evaluatePropertyStatus } from '../statusDecision';
@@ -15,7 +15,130 @@ interface StatusBannerProps {
   onTurnoverClick: (turnover: DerivedTurnover) => void;
 }
 
+function KpiShell({
+  children,
+  className = '',
+  clickable = false,
+  onClick,
+  title
+}: {
+  children: React.ReactNode;
+  className?: string;
+  clickable?: boolean;
+  onClick?: () => void;
+  title?: string;
+}) {
+  return (
+    <div
+      className={`bg-white border border-[#e7eaf3] rounded-xl shadow-[0_2px_12px_rgba(26,29,46,0.08)] px-3 py-3 sm:px-5 sm:py-4 min-w-0 transition-colors ${clickable ? 'cursor-pointer hover:bg-[#fbfbff]' : ''} ${className}`}
+      onClick={onClick}
+      title={title}
+    >
+      {children}
+    </div>
+  );
+}
+
+function KpiLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="text-[10px] text-[#c47a3a] font-black uppercase tracking-wider">
+      {children}
+    </div>
+  );
+}
+
+function ValueBadge({
+  value,
+  label,
+  tone = 'blue'
+}: {
+  value: React.ReactNode;
+  label: string;
+  tone?: 'blue' | 'orange' | 'red' | 'green' | 'yellow' | 'muted';
+}) {
+  const toneClasses = {
+    blue: 'bg-[#eef4ff] border-[#d9e4ff] text-[#4263eb]',
+    orange: 'bg-[#fff8ed] border-[#f6d9b8] text-[#f97316]',
+    red: 'bg-[#fff1f2] border-[#ffd6dc] text-[#ff4d6d]',
+    green: 'bg-[#e0f0e8] border-[#bfe7cf] text-[#2d7e5c]',
+    yellow: 'bg-[#fff3c4] border-[#e8c97a] text-[#7a5600]',
+    muted: 'bg-[#f7f8fb] border-[#e4e7f0] text-[#8a90a6]'
+  }[tone];
+  const valueClass = String(value).length > 3 ? 'text-lg' : 'text-2xl';
+
+  return (
+    <div className={`w-[66px] h-[54px] sm:w-[74px] sm:h-[58px] rounded-xl border flex flex-col items-center justify-center shrink-0 ${toneClasses}`}>
+      <span className={`${valueClass} font-black leading-none font-mono whitespace-nowrap`}>{value}</span>
+      <span className="mt-1 text-[9px] font-black uppercase tracking-wider text-current">{label}</span>
+    </div>
+  );
+}
+
+function GuestStayDetails({
+  booking,
+  label,
+  sourceStyles,
+  dateSuffix
+}: {
+  booking: Booking;
+  label: string;
+  sourceStyles: { bg: string; text: string };
+  dateSuffix?: string;
+}) {
+  const initials = booking.guest.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase()).join('') || '—';
+
+  return (
+    <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
+      <div className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center flex-shrink-0 text-xs sm:text-sm font-black ${sourceStyles.bg} ${sourceStyles.text} shadow-xs`}>
+        {initials}
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="mb-2">
+          <KpiLabel>{label}</KpiLabel>
+        </div>
+        <div className="text-base sm:text-lg font-black text-[#1a1a2e] truncate leading-tight">
+          {booking.guest || 'Guest not listed'}
+        </div>
+        <div className="text-[10px] sm:text-[11px] text-[#1a1a2e] font-bold flex items-center gap-2 overflow-hidden whitespace-nowrap mt-1">
+          <span className="inline-flex items-center gap-1.5 shrink-0">
+            <Users className="w-3.5 h-3.5 text-[#7d86a8] shrink-0" />
+            <span>{booking.guests > 0 ? `${booking.guests} guest${booking.guests === 1 ? '' : 's'}` : 'Guests not listed'}</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 shrink-0">
+            <PawPrint className="w-3.5 h-3.5 text-[#7d86a8] shrink-0" />
+            <span>{booking.pets > 0 ? `${booking.pets} pet${booking.pets === 1 ? '' : 's'}` : 'No pets listed'}</span>
+          </span>
+        </div>
+        <div className="text-[11px] text-[#1a1a2e] font-semibold mt-1 truncate font-mono">
+          {parseLocalDate(booking.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+          {' - '}
+          {parseLocalDate(booking.end).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+          {dateSuffix ? ` · ${dateSuffix}` : ''}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function checkInBadgeText(value: string) {
+  return value
+    .replace(' left', '')
+    .replace('Overdue by ', '')
+    .trim();
+}
+
+function MiniMetric({ value, label }: { value: React.ReactNode; label: string }) {
+  return (
+    <span className="min-w-[48px] rounded-md border border-[#e4e8f5] bg-[#f8f9ff] px-1.5 py-1 text-center leading-none">
+      <span className="block text-[11px] font-black text-[#1a1a2e] normal-case tracking-normal font-mono whitespace-nowrap">{value}</span>
+      <span className="mt-0.5 block text-[7px] font-black uppercase tracking-wider text-[#8a90a6] whitespace-nowrap">{label}</span>
+    </span>
+  );
+}
+
 export default function StatusBanner({ bookings, todayDate, turnovers, tasks, calendarImports, settings, canWriteTurnovers, onTurnoverClick }: StatusBannerProps) {
+  const [mobileCollapsed, setMobileCollapsed] = useState(false);
   const decision = evaluatePropertyStatus({ bookings, turnovers, tasks, calendarImports, settings });
   const {
     activeDerivedTurnover,
@@ -46,48 +169,67 @@ export default function StatusBanner({ bookings, todayDate, turnovers, tasks, ca
   const nextStayNights = nextStay
     ? Math.max(1, nightsBetween(nextStay.start, nextStay.end))
     : 0;
+  const nextStayNightsLabel = `${nextStayNights} ${nextStayNights === 1 ? 'night' : 'nights'}`;
+  const nextCheckInBadgeValue = checkInBadgeText(decision.timeToNextCheckInText);
+  const nextCheckInBadgeLabel = decision.timeToNextCheckInMinutes !== undefined && decision.timeToNextCheckInMinutes < 0
+    ? 'overdue'
+    : 'to check-in';
 
   return (
-    <div className="flex-shrink-0 bg-[#fafaf6] border-b border-[#e8e4da] min-h-[76px] grid grid-cols-1 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#e8e4da]">
-      {/* PANEL 1: Property Status */}
-      <div className="p-3 px-5 flex items-center justify-between gap-3 min-w-0 transition-all hover:bg-[#fafaf6]/60">
-        <div className="min-w-0 flex-1">
-          <div className="text-[9px] text-[#c47a3a] font-bold uppercase tracking-wider mb-0.5">
-            Property Status
-          </div>
-          <div className="text-sm font-bold text-[#1a1a2e] truncate leading-tight flex items-center gap-1.5">
-            {decision.primaryStatus}
-          </div>
-          <div className="text-[11px] text-[#8a90a6] truncate mt-0.5 font-medium">
-            {decision.statusDetail}
-          </div>
-        </div>
+    <div className="flex-shrink-0 bg-[#fbfbfa] border-b border-[#e8e4da] p-2 sm:p-3">
+      <button
+        type="button"
+        onClick={() => setMobileCollapsed(current => !current)}
+        className="md:hidden w-full mb-2 bg-white border border-[#e7eaf3] rounded-lg px-3 py-2 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-[#7080b0] shadow-[0_1px_6px_rgba(26,29,46,0.06)]"
+        aria-expanded={!mobileCollapsed}
+      >
+        <span className="shrink-0">{mobileCollapsed ? 'Show property status' : 'Hide property status'}</span>
+        <span className="flex items-center gap-1.5 ml-auto">
+          {mobileCollapsed && (
+            <span className="flex items-center gap-1">
+              <MiniMetric value={currentStay ? `${nightsLeft}n` : '—'} label={currentStay ? 'left' : 'open'} />
+              <MiniMetric value={`${gapPct}%`} label="ready" />
+              <MiniMetric value={nextStay ? nextCheckInBadgeValue : '—'} label="check-in" />
+            </span>
+          )}
+          <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform ${mobileCollapsed ? '' : 'rotate-180'}`} />
+        </span>
+      </button>
 
-        {/* Right side KPI */}
+      <div className={`${mobileCollapsed ? 'hidden md:grid' : 'grid'} grid-cols-1 md:grid-cols-3 gap-2 sm:gap-3`}>
+      {/* PANEL 1: Property Status */}
+      <KpiShell className="flex items-center justify-between gap-4">
         {currentStay ? (
-          <div className="text-right flex-shrink-0 flex flex-col items-end leading-none">
-            <span className="text-3xl font-black text-[#ff6b6b] tracking-tighter leading-none font-mono">
-              {nightsLeft}
-            </span>
-            <span className="text-[8px] font-bold uppercase text-[#8a90a6] tracking-wider mt-0.5 whitespace-nowrap">
-              {nightsLeft === 1 ? 'night left' : 'nights left'}
-            </span>
-          </div>
+          <GuestStayDetails
+            booking={currentStay}
+            label="Current Stay"
+            sourceStyles={getSourceStyles(currentStay.source)}
+          />
         ) : (
-          <div className="text-right flex-shrink-0 flex flex-col items-end leading-none opacity-40 select-none">
-            <span className="text-3xl font-light text-[#8a90a6] font-mono leading-none">
-              —
-            </span>
-            <span className="text-[8px] font-bold uppercase text-[#8a90a6] tracking-wider mt-0.5 whitespace-nowrap">
-              no active stay
-            </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <KpiLabel>Property Status</KpiLabel>
+            </div>
+            <div className="text-2xl font-black text-[#1a1a2e] truncate leading-none flex items-center gap-1.5">
+              {decision.primaryStatus}
+            </div>
+            <div className="text-[12px] text-[#8a90a6] truncate mt-2 font-semibold">
+              {decision.statusDetail}
+            </div>
           </div>
         )}
-      </div>
+
+        {currentStay ? (
+          <ValueBadge value={nightsLeft} label={nightsLeft === 1 ? 'night left' : 'nights left'} tone="orange" />
+        ) : (
+          <ValueBadge value="—" label="no stay" tone="muted" />
+        )}
+      </KpiShell>
 
       {/* PANEL 2: Readiness Operations & Checklist */}
-      <div 
-        className={`p-3 px-5 flex items-center justify-between gap-3 min-w-0 hover:bg-[#f6f6f0] transition-colors relative group/readiness select-none shrink-0 ${activeDerivedTurnover ? 'cursor-pointer' : ''}`}
+      <KpiShell
+        className="flex items-center justify-between gap-4 select-none"
+        clickable={Boolean(activeDerivedTurnover)}
         onClick={() => {
           if (activeDerivedTurnover) {
             onTurnoverClick(activeDerivedTurnover);
@@ -96,8 +238,8 @@ export default function StatusBanner({ bookings, todayDate, turnovers, tasks, ca
         title={activeDerivedTurnover ? 'Open readiness checklist' : 'No linked turnover checklist'}
       >
         <div className="min-w-0 flex-1">
-          <div className="text-[9px] text-[#c47a3a] font-bold uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-            <span>Readiness</span>
+          <div className="mb-3 flex items-center gap-2">
+            <KpiLabel>Readiness</KpiLabel>
             <span className={`font-extrabold text-[8px] border px-1 rounded-full ${
               activeDerivedTurnover && canWriteTurnovers
                 ? 'text-[#2d7e5c] bg-[#e0f0e8] border-[#bfe7cf]'
@@ -106,9 +248,11 @@ export default function StatusBanner({ bookings, todayDate, turnovers, tasks, ca
               {activeDerivedTurnover && canWriteTurnovers ? 'Update' : 'Read-only'}
             </span>
           </div>
-          {/* Checklist segment progress */}
+          <div className="text-[13px] text-[#4b5575] font-bold truncate mb-3">
+            {readiness.text}
+          </div>
           <div
-            className="grid gap-1 w-full mb-1 pr-1"
+            className="grid gap-1 w-full pr-1"
             style={{ gridTemplateColumns: `repeat(${readiness.total}, minmax(0, 1fr))` }}
             aria-label={`${readiness.completed} of ${readiness.total} readiness tasks complete`}
           >
@@ -126,123 +270,34 @@ export default function StatusBanner({ bookings, todayDate, turnovers, tasks, ca
               );
             })}
           </div>
-          <div className="text-[11px] text-[#8a90a6] font-medium truncate">
-            {readiness.text}
-          </div>
         </div>
 
-        {/* Right side percentage KPI */}
-        <div className="text-right flex-shrink-0 flex flex-col items-end leading-none">
-          <span className={`text-3xl font-black tracking-tighter leading-none font-mono ${readinessIsComplete ? 'text-[#2d7e5c]' : 'text-[#e8a86a]'}`}>
-            {gapPct}%
-          </span>
-          <span className={`text-[8px] font-bold uppercase tracking-wider mt-0.5 whitespace-nowrap ${readinessIsComplete ? 'text-[#2d7e5c]' : 'text-[#c47a3a]'}`}>
-            complete
-          </span>
-        </div>
-      </div>
+        <ValueBadge value={`${gapPct}%`} label="complete" tone={readinessIsComplete ? 'green' : 'yellow'} />
+      </KpiShell>
 
-      {/* PANEL 3: Arrival Countdown */}
-      <div className="p-3 px-5 flex items-center justify-between gap-3 min-w-0 hover:bg-[#fafaf6]/60 transition-all">
-        <div className="min-w-0 flex-1">
-          <div className="text-[9px] text-[#c47a3a] font-bold uppercase tracking-wider mb-0.5">
-            Arrival Countdown
-          </div>
-          <div className="text-sm font-bold text-[#1a1a2e] truncate leading-tight capitalize">
-            {nextStay ? (decision.arrivalLabel === 'Today' ? 'guest arrives today' : decision.arrivalLabel) : 'no upcoming arrival'}
-          </div>
-          <div className="text-[11px] text-[#8a90a6] font-medium mt-0.5 truncate">
-            {decision.arrivalDetail}
-          </div>
-        </div>
-        
-        {/* Right side Days value KPI */}
-        <div className="text-right flex-shrink-0 flex flex-col items-end leading-none">
-          {decision.arrivalLabel === 'Today' ? (
-            <>
-              <span className="text-2xl font-black text-[#ff6b6b] tracking-tight leading-none">
-                Today
-              </span>
-              <span className="text-[8px] font-bold uppercase text-[#c47a3a] tracking-wider mt-1 whitespace-nowrap">
-                arrival
-              </span>
-            </>
-          ) : decision.arrivalLabel === 'No upcoming arrival' ? (
-            <>
-              <span className="text-3xl font-light text-[#8a90a6] font-mono leading-none">
-                —
-              </span>
-              <span className="text-[8px] font-bold uppercase text-[#8a90a6] tracking-wider mt-0.5 whitespace-nowrap">
-                no arrival
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="text-3xl font-black text-[#4263eb] tracking-tighter leading-none font-mono">
-                {decision.arrivalLabel}
-              </span>
-              <span className="text-[8px] font-bold uppercase text-[#8a90a6] tracking-wider mt-0.5 whitespace-nowrap">
-                arrival
-              </span>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* PANEL 4: Next Stay */}
-      <div className="p-3 px-5 flex items-center justify-between gap-3 min-w-0 hover:bg-[#fafaf6]/60 transition-all">
+      {/* PANEL 3: Next Stay */}
+      <KpiShell className="flex items-center justify-between gap-4">
         {nextStay ? (
           <>
-            <div className="flex items-center gap-3.5 min-w-0 flex-1">
-              {/* Platform indicator circle */}
-              <div className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 text-[10px] font-black ${getSourceStyles(nextStay.source).bg} ${getSourceStyles(nextStay.source).text} shadow-xs`}>
-                {nextStay.guest.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase()).join('')}
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="text-[9px] text-[#c47a3a] font-bold uppercase tracking-wider mb-0.5">
-                  Up Next Stay
-                </div>
-                <div className="text-sm font-bold text-[#1a1a2e] truncate leading-tight">
-                  {nextStay.guest}
-                </div>
-                <div className="text-[11px] text-[#1a1a2e] font-bold flex items-center gap-2 overflow-hidden whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1.5 shrink-0">
-                    <Users className="w-3.5 h-3.5 text-[#7d86a8] shrink-0" />
-                    <span>{nextStay.guests > 0 ? `${nextStay.guests} guest${nextStay.guests === 1 ? '' : 's'}` : 'Guests not listed'}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 shrink-0">
-                    <PawPrint className="w-3.5 h-3.5 text-[#7d86a8] shrink-0" />
-                    <span>{nextStay.pets > 0 ? `${nextStay.pets} pet${nextStay.pets === 1 ? '' : 's'}` : 'No pets listed'}</span>
-                  </span>
-                </div>
-                <div className="text-[9px] text-[#1a1a2e] font-semibold mt-0.5 truncate font-mono">
-                  {parseLocalDate(nextStay.start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                  {' - '}
-                  {parseLocalDate(nextStay.end).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                </div>
-              </div>
-            </div>
-
-            {/* Right side Nights value KPI */}
-            <div className="text-right flex-shrink-0 flex flex-col items-end leading-none">
-              <span className="text-3xl font-black text-[#5c7cfa] tracking-tighter leading-none font-mono">
-                {nextStayNights}
-              </span>
-              <span className="text-[8px] font-bold uppercase text-[#8a90a6] tracking-wider mt-0.5 whitespace-nowrap">
-                {nextStayNights === 1 ? 'night' : 'nights'}
-              </span>
-            </div>
+            <GuestStayDetails
+              booking={nextStay}
+              label="Up Next Stay"
+              sourceStyles={getSourceStyles(nextStay.source)}
+              dateSuffix={nextStayNightsLabel}
+            />
+            <ValueBadge
+              value={nextCheckInBadgeValue}
+              label={nextCheckInBadgeLabel}
+              tone={decision.timeToNextCheckInMinutes !== undefined && decision.timeToNextCheckInMinutes <= 1440 ? 'red' : 'blue'}
+            />
           </>
         ) : (
           <div className="text-right flex items-center justify-between w-full">
             <span className="text-xs text-[#8a90a6] font-medium italic">No upcoming stay scheduled</span>
-            <div className="text-right flex-shrink-0 flex flex-col items-end leading-none opacity-40 select-none">
-              <span className="text-3xl font-light text-[#8a90a6] font-mono leading-none">—</span>
-              <span className="text-[8px] font-bold uppercase text-[#8a90a6] tracking-wider mt-0.5 whitespace-nowrap">no stay</span>
-            </div>
+            <ValueBadge value="—" label="no stay" tone="muted" />
           </div>
         )}
+      </KpiShell>
       </div>
     </div>
   );

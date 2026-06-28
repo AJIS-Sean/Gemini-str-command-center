@@ -174,9 +174,9 @@ export default function HoursPage({
   const sumHours = (entries: HourEntry[]) => entries.reduce((sum, entry) => sum + (entry.hours || 0), 0);
 
   return (
-    <div className="absolute inset-0 p-5 overflow-y-auto bg-[#fafafa]">
+    <div className="absolute inset-0 p-3 sm:p-5 overflow-y-auto bg-[#fafafa]">
       <div className="max-w-7xl mx-auto flex flex-col gap-4">
-        <div className="bg-[#1a1d2e] text-white px-5 py-4 rounded-xl border border-[#252a48] flex items-center justify-between gap-4">
+        <div className="bg-[#1a1d2e] text-white px-4 sm:px-5 py-4 rounded-xl border border-[#252a48] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#4263eb] flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4" />
@@ -192,7 +192,7 @@ export default function HoursPage({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 xl:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
           <StatCard label="Hours this month" value={formatHours(sumHours(monthEntries))} />
           <StatCard label="Hours this year" value={formatHours(sumHours(yearEntries))} />
           <StatCard label="Anneza this month" value={formatHours(sumHours(monthEntries.filter(entry => entry.person.toLowerCase() === 'anneza')))} />
@@ -205,7 +205,7 @@ export default function HoursPage({
             <ListFilter className="w-4 h-4 text-[#4263eb]" />
             <span className="text-[10px] font-bold text-[#c47a3a] uppercase tracking-wider">Filters</span>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <select value={month} onChange={event => setMonth(event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold outline-none">
               <option value="all">All months</option>
               {monthOptions.map(value => <option key={value} value={value}>{value}</option>)}
@@ -228,8 +228,8 @@ export default function HoursPage({
           </div>
         </div>
 
-        <div className="bg-white border border-[#eef0f8] rounded-xl shadow-xs overflow-hidden">
-          <table className="w-full text-left border-collapse text-[11px]">
+        <div className="bg-white border border-[#eef0f8] rounded-xl shadow-xs overflow-x-auto">
+          <table className="w-full min-w-[920px] text-left border-collapse text-[11px]">
             <thead>
               <tr className="bg-[#f8f9ff] text-[#9aa0c8] uppercase font-bold border-b border-[#eef0f8]">
                 <th className="p-3">Date</th>

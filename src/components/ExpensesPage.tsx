@@ -12,25 +12,12 @@ function currentMonthKey() {
   return new Date().toISOString().slice(0, 7);
 }
 
-function currentYear() {
-  return new Date().getFullYear();
-}
-
 function display(value: string | number | undefined) {
   return value !== undefined && value !== null && String(value).trim() !== '' ? String(value) : 'Not listed';
 }
 
 function formatAmount(value?: number) {
   return value === undefined ? 'Not listed' : formatCurrency(value);
-}
-
-function StatCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="bg-white border border-[#eef0f8] rounded-lg px-4 py-3 shadow-xs flex items-center justify-between gap-3">
-      <span className="text-[10px] font-bold uppercase tracking-wider text-[#8a90a6]">{label}</span>
-      <div className="text-base font-black text-[#1a1a2e] text-right">{value}</div>
-    </div>
-  );
 }
 
 function AddExpenseModal({
@@ -153,7 +140,6 @@ export default function ExpensesPage({
   const [editingExpense, setEditingExpense] = useState<ExpenseEntry | null>(null);
   const [deletingExpenseId, setDeletingExpenseId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
-  const year = currentYear();
 
   const monthOptions = useMemo(() => {
     const months = new Set([currentMonthKey(), ...expenses.map(entry => monthKey(entry.date)).filter(Boolean)]);
@@ -169,10 +155,6 @@ export default function ExpensesPage({
     if (relatedBooking !== 'all' && entry.relatedBookingId !== relatedBooking) return false;
     return true;
   });
-
-  const monthEntries = expenses.filter(entry => monthKey(entry.date) === currentMonthKey());
-  const yearEntries = expenses.filter(entry => entry.date.startsWith(String(year)));
-  const sumAmount = (entries: ExpenseEntry[]) => entries.reduce((sum, entry) => sum + (entry.amount || 0), 0);
 
   const handleDelete = async (entry: ExpenseEntry) => {
     if (!canWriteExpenses || deletingExpenseId) return;
@@ -190,9 +172,9 @@ export default function ExpensesPage({
   };
 
   return (
-    <div className="absolute inset-0 p-5 overflow-y-auto bg-[#fafafa]">
+    <div className="absolute inset-0 p-3 sm:p-5 overflow-y-auto bg-[#fafafa]">
       <div className="max-w-7xl mx-auto flex flex-col gap-3">
-        <div className="bg-[#1a1d2e] text-white px-5 py-4 rounded-xl border border-[#252a48] flex items-center justify-between gap-4">
+        <div className="bg-[#1a1d2e] text-white px-4 sm:px-5 py-4 rounded-xl border border-[#252a48] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#4263eb] flex items-center justify-center shrink-0">
               <Receipt className="w-4 h-4" />
@@ -215,13 +197,8 @@ export default function ExpensesPage({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <StatCard label="Expenses this month" value={formatCurrency(sumAmount(monthEntries))} />
-          <StatCard label="Expenses this year" value={formatCurrency(sumAmount(yearEntries))} />
-        </div>
-
-        <div className="bg-white border border-[#eef0f8] rounded-lg shadow-xs px-2.5 py-1.5">
-          <div className="flex items-center gap-2">
+        <div className="bg-white border border-[#eef0f8] rounded-lg shadow-xs px-2.5 py-1.5 overflow-x-auto">
+          <div className="flex items-center gap-2 min-w-[720px] sm:min-w-0">
             <div className="flex items-center gap-1.5 shrink-0 w-[68px]">
               <ListFilter className="w-3 h-3 text-[#4263eb]" />
               <span className="text-[9px] font-bold text-[#c47a3a] uppercase tracking-wider">Filters</span>

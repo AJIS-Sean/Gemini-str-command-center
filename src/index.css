@@ -1,1 +1,11 @@
 @import "tailwindcss";
+
+.str-scroller {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.str-scroller::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}

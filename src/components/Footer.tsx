@@ -40,10 +40,10 @@ export default function Footer({ bookings, todayDate }: FooterProps) {
   const totalRev = monthlyEstimatedPayout(bookings, activeMonth, activeYear);
 
   return (
-    <footer className="flex-shrink-0 bg-[#f7f8ff] border-t border-[#e4e8f5] px-5 h-11 flex items-center justify-between gap-3 text-[#1a1a2e] z-20">
+    <footer className="flex-shrink-0 bg-[#f7f8ff] border-t border-[#e4e8f5] px-3 sm:px-5 min-h-11 py-2 sm:py-0 flex items-center justify-between gap-3 text-[#1a1a2e] z-20">
       {/* Scrollable container for mobile/fluid responsiveness */}
-      <div className="flex items-center gap-3 flex-1 max-w-lg min-w-0">
-        <span className="text-xs font-bold text-[#7080b0] whitespace-nowrap uppercase tracking-wider">{monthName} Occupancy</span>
+      <div className="flex items-center gap-2 sm:gap-3 flex-1 max-w-lg min-w-0">
+        <span className="text-[10px] sm:text-xs font-bold text-[#7080b0] whitespace-nowrap uppercase tracking-wider">{monthName} Occupancy</span>
         <div className="flex-1 h-1.5 bg-[#dde3f5] rounded-full overflow-hidden">
           <div 
             className="h-full bg-[#4263eb] rounded-full transition-all duration-700 ease-out"
@@ -51,7 +51,7 @@ export default function Footer({ bookings, todayDate }: FooterProps) {
           />
         </div>
         <span className="text-[13px] font-extrabold text-[#4263eb] tracking-tight whitespace-nowrap">{occPct}%</span>
-        <span className="text-xs text-[#8a90a6] font-semibold whitespace-nowrap">
+        <span className="hidden sm:inline text-xs text-[#8a90a6] font-semibold whitespace-nowrap">
           · {formatCurrency(totalRev)} est. payout
         </span>
       </div>

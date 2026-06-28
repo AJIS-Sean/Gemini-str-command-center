@@ -217,6 +217,7 @@ export default function CalendarGrid({
 
   return (
     <div className="flex-1 overflow-y-auto overflow-x-hidden relative h-full str-scroller bg-white">
+      <div className="w-full">
       {weeksList.map((week, wIndex) => {
         // Find dominant month stats
         const weekMidTime = new Date(week.days[3].date);
@@ -279,8 +280,8 @@ export default function CalendarGrid({
           <div key={week.weekKey} className="relative select-none">
             {/* Sticky Month Section Header */}
             {week.showMonthHeader && (
-              <div className="sticky top-0 z-10 bg-[#eef1ff] border-t border-b border-[#d4dcf8] px-5 py-1.5 flex justify-between items-center shadow-xs">
-                <span className="text-[13px] font-bold text-[#2a3f99] tracking-tight">
+              <div className="sticky top-0 z-10 bg-[#eef1ff] border-t border-b border-[#d4dcf8] px-3 sm:px-5 py-1.5 flex justify-between items-center shadow-xs">
+                <span className="text-[12px] sm:text-[13px] font-bold text-[#2a3f99] tracking-tight">
                   {week.monthName} {week.year}
                 </span>
                 <span className="hidden sm:inline-block text-[11px] font-semibold text-[#6070b0]">
@@ -291,7 +292,7 @@ export default function CalendarGrid({
 
             {/* Week Grid Block */}
             <div 
-              className="relative min-h-[115px] border-b border-[#eef0f8]"
+              className="relative min-h-[92px] sm:min-h-[115px] border-b border-[#eef0f8]"
               id={week.days.some(d => d.isToday) ? 'str-today-week' : undefined}
             >
               {/* Layer 1: 7 Day Cells Backgrounds */}
@@ -303,11 +304,11 @@ export default function CalendarGrid({
                   return (
                     <div
                       key={day.dateString}
-                      className={`h-full p-2 flex flex-col justify-between relative transition-all duration-150 ${cellClass}`}
+                      className={`h-full p-1 sm:p-2 flex flex-col justify-between relative transition-all duration-150 ${cellClass}`}
                     >
                       {/* Top row of cell: date number + NOW badge */}
                       <div className="flex justify-between items-start">
-                        <span className={`text-[12px] font-semibold tracking-tight ${
+                        <span className={`text-[11px] sm:text-[12px] font-semibold tracking-tight ${
                           day.isToday 
                             ? 'text-[#4263eb] font-bold text-sm' 
                             : (isCurrent ? 'text-[#2a2a3a]' : 'text-[#ccc]')
@@ -335,7 +336,7 @@ export default function CalendarGrid({
 
               {/* Layer 2: Booking Bars Canvas (Overlay) */}
               {/* Spaced downward to leave dates readable */}
-              <div className="relative pt-[28px] pb-2 px-0 z-5 pointer-events-none flex flex-col gap-1.5 min-h-[85px]">
+              <div className="relative pt-[23px] sm:pt-[28px] pb-1.5 sm:pb-2 px-0 z-5 pointer-events-none flex flex-col gap-1 min-h-[65px] sm:min-h-[85px]">
                 {(() => {
                   // Sort & segment bookings into tracks so they don't overlap vertically on nights
                   const sortedWeekBookings = [...weekBookings].sort((a, b) => {
@@ -382,7 +383,7 @@ export default function CalendarGrid({
                     const trackTurnovers = weekTurnovers.filter(turnover => track.some(booking => booking.id === turnover.booking.id));
 
                     return (
-                      <div key={trackIndex} className="relative h-[38px] w-full flex-shrink-0">
+                      <div key={trackIndex} className="relative h-[28px] sm:h-[38px] w-full flex-shrink-0">
                         {track.map((bk) => {
                         const bs = parseLocalDate(bk.start);
                         const be = parseLocalDate(bk.end);
@@ -437,7 +438,7 @@ export default function CalendarGrid({
                                 width: `${widthPct}%`,
                                 position: 'absolute'
                               }}
-                              className={`h-full p-1 px-2.5 rounded-md flex flex-col justify-center pointer-events-auto cursor-pointer group/bar hover:shadow-md transition-all active:scale-[0.98] ${
+                              className={`h-full p-0.5 px-1 sm:p-1 sm:px-2.5 rounded-md flex flex-col justify-center pointer-events-auto cursor-pointer group/bar hover:shadow-md transition-all active:scale-[0.98] ${
                                 bk.source === 'airbnb' ? 'bg-[#ff6b6b] text-white' :
                                 bk.source === 'vrbo' ? 'bg-[#5c7cfa] text-white' :
                                 bk.source === 'manual' ? 'bg-[#e8c97a] text-[#5a3e00]' :
@@ -445,15 +446,15 @@ export default function CalendarGrid({
                               }`}
                             >
                             {/* Row 1: Initials, Name, Nights */}
-                            <div className="flex items-center gap-1.5 overflow-hidden">
-                              <div className="w-[18px] h-[18px] rounded-full bg-black/15 flex items-center justify-center text-[9px] font-extrabold flex-shrink-0 select-none">
+                            <div className="flex items-center gap-1 sm:gap-1.5 overflow-hidden">
+                              <div className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px] rounded-full bg-black/15 flex items-center justify-center text-[8px] sm:text-[9px] font-extrabold flex-shrink-0 select-none">
                                 {bk.source === 'blocked' ? 'BLK' : initials || 'G'}
                               </div>
-                              <span className="truncate text-[11px] font-bold tracking-tight">
+                              <span className="truncate text-[9px] sm:text-[11px] font-bold tracking-tight">
                                 {startsHere ? bk.guest : `→ ${bk.guest}`}
                               </span>
                               {startsHere && showPayoutChip && (
-                                <span className="ml-auto text-[10px] font-bold opacity-80 whitespace-nowrap self-center bg-black/10 px-1 rounded font-mono">
+                                <span className="hidden sm:inline ml-auto text-[10px] font-bold opacity-80 whitespace-nowrap self-center bg-black/10 px-1 rounded font-mono">
                                   {payoutLabel}
                                 </span>
                               )}
@@ -492,11 +493,11 @@ export default function CalendarGrid({
                                 width: `${widthPct}%`,
                                 position: 'absolute'
                               }}
-                              className={`h-full px-2 rounded-md flex items-center gap-1.5 pointer-events-auto cursor-pointer hover:shadow-md transition-all active:scale-[0.98] ${getTurnoverStatusClass(turnover)}`}
+                              className={`h-full px-1 sm:px-2 rounded-md flex items-center gap-1 sm:gap-1.5 pointer-events-auto cursor-pointer hover:shadow-md transition-all active:scale-[0.98] ${getTurnoverStatusClass(turnover)}`}
                               title={`Turnover for ${turnover.booking.guest}`}
                             >
-                              <span className={`w-2 h-2 rounded-full flex-shrink-0 ${getTurnoverDotClass(turnover)}`} />
-                              <span className="truncate text-[11px] font-extrabold tracking-tight">
+                              <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full flex-shrink-0 ${getTurnoverDotClass(turnover)}`} />
+                              <span className="truncate text-[9px] sm:text-[11px] font-extrabold tracking-tight">
                                 {getTurnoverLabel(turnover)}
                               </span>
                               {getTurnoverSubLabel(turnover) && (
@@ -504,7 +505,7 @@ export default function CalendarGrid({
                                   {getTurnoverSubLabel(turnover)}
                                 </span>
                               )}
-                              <span className={`ml-auto text-[10px] font-bold whitespace-nowrap px-1 rounded font-mono ${getTurnoverIndicatorClass(turnover)}`}>
+                              <span className={`ml-auto text-[8px] sm:text-[10px] font-bold whitespace-nowrap px-1 rounded font-mono ${getTurnoverIndicatorClass(turnover)}`}>
                                 {getTurnoverIndicator(turnover)}
                               </span>
                             </div>
@@ -530,6 +531,7 @@ export default function CalendarGrid({
           </div>
         </div>
       )}
+      </div>
       {hoveredBooking && (
         <div
           className="fixed bg-[#1a1d2e] text-white p-3 rounded-lg shadow-2xl z-[9999] pointer-events-none flex flex-col gap-1.5 animate-in fade-in duration-100 border border-[#363c6a]"

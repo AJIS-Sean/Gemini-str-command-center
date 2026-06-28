@@ -2,11 +2,11 @@
 
 Desktop-first short-term rental calendar connected to Google Sheets through Google OAuth.
 
-Current version: **v0.8.2 - Expense Edit/Delete**
+Current version: **v0.8.3 - Mobile Calendar Optimization**
 
 ## Current Scope
 
-The app renders live Sheet-backed bookings, estimated payout chips/totals, checkout-exclusive occupancy, visual-only derived turnover bars, linked turnover readiness checklists, owner/operator hours, and STR expense records.
+The app renders live Sheet-backed bookings, estimated payout chips/totals, checkout-exclusive occupancy, visual-only derived turnover bars, linked turnover readiness checklists, owner/operator hours, and STR expense records. The calendar and reservation list now include optimized mobile layouts that avoid sideways scrolling.
 
 The allowed write workflows are:
 
@@ -24,6 +24,14 @@ Operational pages are available for:
 * Expenses from the `Expenses` tab
 
 Hours add modals append new rows only. Expenses support add, edit, and delete while leaving derived Tax Category untouched.
+
+Mobile polish:
+
+* Header navigation, KPI cards, calendar controls, calendar grid, and footer compact for phone-sized screens.
+* Property KPI cards can collapse on mobile while keeping three mini metrics visible.
+* Mobile calendar grid fits the viewport without horizontal scrolling.
+* Mobile reservation list uses compact booking rows instead of the desktop table.
+* App scroll containers hide inactive scrollbars to preserve usable space.
 
 Booking guardrails:
 

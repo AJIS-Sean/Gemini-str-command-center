@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar as CalendarIcon, List, RefreshCw, Lock, Plus } from 'lucide-react';
+import { Calendar as CalendarIcon, List, RefreshCw, Plus } from 'lucide-react';
 import { ChannelFilter } from '../types';
 
 interface CalendarControlsProps {
@@ -22,7 +22,6 @@ export default function CalendarControls({
   onRefreshClick,
   onAddBookingClick,
   isRefreshing,
-  readOnly,
   canCreateBookings
 }: CalendarControlsProps) {
 
@@ -34,16 +33,16 @@ export default function CalendarControls({
   ];
 
   return (
-    <div className="flex-shrink-0 bg-white border-b border-[#eef0f8] px-5 min-h-11 flex justify-between items-center gap-2.5 z-20 overflow-x-auto">
+    <div className="flex-shrink-0 bg-white border-b border-[#eef0f8] px-2 sm:px-5 py-2 sm:py-0 sm:min-h-11 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2 z-20 overflow-hidden">
       {/* Platform Filter Tabs Segmented Control */}
-      <div className="flex bg-[#f0f2f8] rounded-full p-0.5 select-none transition-all shadow-sm flex-shrink-0">
+      <div className="grid grid-cols-4 bg-[#f0f2f8] rounded-full p-0.5 select-none transition-all shadow-sm flex-shrink-0">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
           return (
             <button
               key={tab.key}
               onClick={() => onTabChange(tab.key)}
-              className={`px-3 sm:px-4 py-1 rounded-full text-xs font-semibold cursor-pointer transition-all duration-150 ${
+                className={`px-2 sm:px-4 py-1 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition-all duration-150 min-w-0 truncate ${
                 isActive
                   ? 'bg-[#4263eb] text-white shadow-sm font-bold'
                   : 'text-[#8a90a6] hover:text-[#1a1a2e] bg-transparent'
@@ -55,13 +54,8 @@ export default function CalendarControls({
         })}
       </div>
 
-      {/* Right side operations and navigation hint */}
-      <div className="flex gap-4 items-center flex-shrink-0">
-        {/* Helper Hint */}
-        <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-[#8a90a6] font-medium tracking-tight animate-pulse">
-          Scroll to view future weeks <span className="inline-block translate-x-0.5">→</span>
-        </span>
-
+      {/* Right side operations */}
+      <div className="flex gap-2 sm:gap-4 items-center flex-shrink-0 overflow-hidden">
         {/* Calendar vs List format toggle */}
         <div className="flex bg-[#f0f2f8] rounded-full p-0.5 shadow-inner">
           <button
@@ -88,31 +82,26 @@ export default function CalendarControls({
           </button>
         </div>
 
-        {readOnly && (
-          <span className="hidden md:inline-flex items-center gap-1.5 text-[10px] text-[#7080b0] font-bold uppercase tracking-wider bg-[#f7f8ff] border border-[#e4e8f5] px-2.5 py-1 rounded-full">
-            <Lock className="w-3 h-3" />
-            Direct bookings only
-          </span>
-        )}
-
         <button
           onClick={onAddBookingClick}
           disabled={!canCreateBookings}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-[#1a1d2e] hover:bg-[#252a48] disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 duration-100 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#1a1d2e] hover:bg-[#252a48] disabled:opacity-50 disabled:cursor-not-allowed active:scale-95 duration-100 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer shrink-0"
           title={canCreateBookings ? 'Create a direct booking only' : 'Reconnect Google Sheets to add direct bookings'}
+          aria-label="Add Direct Booking"
         >
           <Plus className="w-4 h-4" />
-          <span>Add Direct Booking</span>
+          <span className="hidden sm:inline">Add Direct Booking</span>
         </button>
 
         {/* Primary CTA: refresh Sheet data */}
         <button
           onClick={onRefreshClick}
           disabled={isRefreshing}
-          className="flex items-center gap-1.5 px-4 py-1.5 bg-[#4263eb] hover:bg-[#3b5bdb] disabled:opacity-60 disabled:cursor-wait active:scale-95 duration-100 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 bg-[#4263eb] hover:bg-[#3b5bdb] disabled:opacity-60 disabled:cursor-wait active:scale-95 duration-100 text-white rounded-lg text-xs font-bold shadow-sm transition-all cursor-pointer shrink-0"
+          aria-label="Refresh"
         >
           <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
+          <span className="hidden sm:inline">Refresh</span>
         </button>
       </div>
     </div>
