@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, ExternalLink, ListFilter, Loader2, Pencil, Plus, Receipt, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ExternalLink, ListFilter, Loader2, Pencil, Plus, Receipt, Save, Trash2, X, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { Booking, ExpenseEntry } from '../types';
 import { formatCurrency } from '../bookingMetrics';
 import { EXPENSE_CATEGORIES, ExpenseCreateInput, ExpenseEditInput, PAYMENT_METHODS } from '../operationsLogging';
@@ -132,7 +132,7 @@ export default function ExpensesPage({
   onUpdate: (expenseId: string, payload: ExpenseEditInput) => Promise<void>;
   onDelete: (expenseId: string) => Promise<void>;
 }) {
-  const [month, setMonth] = useState(currentMonthKey());
+  const [month, setMonth] = useState('all');
   const [category, setCategory] = useState('all');
   const [paymentMethod, setPaymentMethod] = useState('all');
   const [relatedBooking, setRelatedBooking] = useState('all');
@@ -140,6 +140,18 @@ export default function ExpensesPage({
   const [editingExpense, setEditingExpense] = useState<ExpenseEntry | null>(null);
   const [deletingExpenseId, setDeletingExpenseId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [sortField, setSortField] = useState<keyof ExpenseEntry | null>('date');
+  const [sortAscending, setSortAscending] = useState<boolean>(false);
+
+  const bookingMap = useMemo(() => {
+    const map = new Map<string, string>();
+    bookings.forEach(b => {
+      if (b.id && b.guest) {
+        map.set(b.id, b.guest);
+      }
+    });
+    return map;
+  }, [bookings]);
 
   const monthOptions = useMemo(() => {
     const months = new Set([currentMonthKey(), ...expenses.map(entry => monthKey(entry.date)).filter(Boolean)]);
@@ -155,6 +167,58 @@ export default function ExpensesPage({
     if (relatedBooking !== 'all' && entry.relatedBookingId !== relatedBooking) return false;
     return true;
   });
+
+  const sortedExpenses = useMemo(() => {
+    if (!sortField) return filteredExpenses;
+    return [...filteredExpenses].sort((a, b) => {
+      let valA: any = a[sortField];
+      let valB: any = b[sortField];
+
+      if (sortField === 'relatedBookingId') {
+        const nameA = bookingMap.get(a.relatedBookingId || '') || a.relatedBookingId || '';
+        const nameB = bookingMap.get(b.relatedBookingId || '') || b.relatedBookingId || '';
+        valA = nameA.toLowerCase();
+        valB = nameB.toLowerCase();
+      } else if (typeof valA === 'string') {
+        valA = valA.toLowerCase();
+        valB = (valB || '').toLowerCase();
+      } else {
+        valA = valA ?? 0;
+        valB = valB ?? 0;
+      }
+
+      if (valA < valB) return sortAscending ? -1 : 1;
+      if (valA > valB) return sortAscending ? 1 : -1;
+      return 0;
+    });
+  }, [filteredExpenses, sortField, sortAscending, bookingMap]);
+
+  const renderSortHeader = (label: string, field: keyof ExpenseEntry, className = "") => {
+    const isActive = sortField === field;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          if (sortField === field) {
+            setSortAscending(!sortAscending);
+          } else {
+            setSortField(field);
+            setSortAscending(true);
+          }
+        }}
+        className={`inline-flex items-center gap-1 hover:text-[#4263eb] transition-colors focus:outline-none cursor-pointer uppercase font-bold text-left ${className}`}
+      >
+        <span>{label}</span>
+        <span className="shrink-0 text-gray-400">
+          {isActive ? (
+            sortAscending ? <ArrowUp className="w-3 h-3 text-[#4263eb]" /> : <ArrowDown className="w-3 h-3 text-[#4263eb]" />
+          ) : (
+            <ArrowUpDown className="w-3 h-3 text-gray-300 opacity-40 hover:opacity-100" />
+          )}
+        </span>
+      </button>
+    );
+  };
 
   const handleDelete = async (entry: ExpenseEntry) => {
     if (!canWriteExpenses || deletingExpenseId) return;
@@ -197,13 +261,13 @@ export default function ExpensesPage({
           </div>
         )}
 
-        <div className="bg-white border border-[#eef0f8] rounded-lg shadow-xs px-2.5 py-1.5 overflow-x-auto">
-          <div className="flex items-center gap-2 min-w-[720px] sm:min-w-0">
-            <div className="flex items-center gap-1.5 shrink-0 w-[68px]">
+        <div className="bg-white border border-[#eef0f8] rounded-lg shadow-xs p-2.5 sm:px-2.5 sm:py-1.5">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <ListFilter className="w-3 h-3 text-[#4263eb]" />
               <span className="text-[9px] font-bold text-[#c47a3a] uppercase tracking-wider">Filters</span>
             </div>
-            <div className="grid grid-cols-[0.75fr_1fr_1.1fr_1fr] gap-1.5 flex-1 min-w-0">
+            <div className="grid grid-cols-2 sm:grid-cols-[0.75fr_1fr_1.1fr_1fr] gap-1.5 flex-1 min-w-0">
               <select value={month} onChange={event => setMonth(event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded px-2 py-1 text-[11px] font-bold outline-none min-w-0">
                 <option value="all">All months</option>
                 {monthOptions.map(value => <option key={value} value={value}>{value}</option>)}
@@ -218,40 +282,53 @@ export default function ExpensesPage({
               </select>
               <select value={relatedBooking} onChange={event => setRelatedBooking(event.target.value)} className="bg-[#fafaf8] border border-[#f0eee6] rounded px-2 py-1 text-[11px] font-bold outline-none min-w-0">
                 <option value="all">All bookings</option>
-                {[...new Set([...expenses.map(entry => entry.relatedBookingId), ...bookings.map(booking => booking.id)].filter(Boolean))].sort().map(value => (
-                  <option key={value} value={value}>{value}</option>
-                ))}
+                {[...new Set([...expenses.map(entry => entry.relatedBookingId), ...bookings.map(booking => booking.id)].filter(Boolean))].sort().map(value => {
+                  const guestName = bookingMap.get(value);
+                  const label = guestName ? `${guestName} (Booking)` : value;
+                  return (
+                    <option key={value} value={value}>{label}</option>
+                  );
+                })}
               </select>
             </div>
           </div>
         </div>
 
-        <div className="bg-white border border-[#eef0f8] rounded-xl shadow-xs overflow-x-auto">
+        <div className="hidden md:block bg-white border border-[#eef0f8] rounded-xl shadow-xs overflow-x-auto">
           <table className="w-full min-w-[980px] text-left border-collapse text-[11px]">
             <thead>
               <tr className="bg-[#f8f9ff] text-[#9aa0c8] uppercase font-bold border-b border-[#eef0f8]">
-                <th className="p-3">Date</th>
-                <th className="p-3">Vendor</th>
-                <th className="p-3">Category</th>
-                <th className="p-3 text-right">Amount</th>
-                <th className="p-3">Payment method</th>
-                <th className="p-3">Related booking</th>
-                <th className="p-3">Receipt</th>
-                <th className="p-3">Notes</th>
-                <th className="p-3 text-right">Actions</th>
+                <th className="p-3">{renderSortHeader('Date', 'date')}</th>
+                <th className="p-3">{renderSortHeader('Vendor', 'vendor')}</th>
+                <th className="p-3">{renderSortHeader('Category', 'category')}</th>
+                <th className="p-3 text-right">{renderSortHeader('Amount', 'amount', 'justify-end w-full')}</th>
+                <th className="p-3">{renderSortHeader('Payment method', 'paymentMethod')}</th>
+                <th className="p-3">{renderSortHeader('Related booking', 'relatedBookingId')}</th>
+                <th className="p-3">{renderSortHeader('Receipt', 'receiptLink')}</th>
+                <th className="p-3">{renderSortHeader('Notes', 'notes')}</th>
+                <th className="p-3 text-right pr-6">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eef0f8] text-[#1a1a2e] font-medium">
-              {filteredExpenses.length === 0 ? (
+              {sortedExpenses.length === 0 ? (
                 <tr><td colSpan={9} className="p-8 text-center text-[#8a90a6] font-semibold">No expenses match the selected filters.</td></tr>
-              ) : filteredExpenses.map(entry => (
+              ) : sortedExpenses.map(entry => (
                 <tr key={`${entry.expenseId}-${entry.rowIndex}`} className="hover:bg-gray-50/70">
                   <td className="p-3 font-mono">{display(entry.date)}</td>
                   <td className="p-3 font-bold">{display(entry.vendor)}</td>
                   <td className="p-3">{display(entry.category)}</td>
                   <td className="p-3 text-right font-mono font-bold">{formatAmount(entry.amount)}</td>
                   <td className="p-3">{display(entry.paymentMethod)}</td>
-                  <td className="p-3 font-mono">{display(entry.relatedBookingId)}</td>
+                  <td className="p-3">
+                    {entry.relatedBookingId ? (
+                      <div className="flex flex-col">
+                        <span className="font-bold text-[#1a1a2e]">{bookingMap.get(entry.relatedBookingId) || 'Unknown Guest'}</span>
+                        <span className="text-[10px] text-[#8a90a6] font-mono">{entry.relatedBookingId}</span>
+                      </div>
+                    ) : (
+                      <span className="text-[#8a90a6]">Not listed</span>
+                    )}
+                  </td>
                   <td className="p-3">
                     {entry.receiptLink ? (
                       <a href={entry.receiptLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#4263eb] hover:underline font-bold">
@@ -260,7 +337,7 @@ export default function ExpensesPage({
                     ) : 'Not listed'}
                   </td>
                   <td className="p-3 max-w-[220px] truncate">{display(entry.notes)}</td>
-                  <td className="p-3">
+                  <td className="p-3 pr-6">
                     <div className="flex justify-end gap-1">
                       <button
                         type="button"
@@ -289,6 +366,82 @@ export default function ExpensesPage({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile View: Card List */}
+        <div className="block md:hidden space-y-2">
+          {sortedExpenses.length === 0 ? (
+            <div className="bg-white border border-[#eef0f8] rounded-xl p-8 text-center text-[#8a90a6] font-semibold text-xs">
+              No expenses match the selected filters.
+            </div>
+          ) : (
+            sortedExpenses.map(entry => (
+              <div key={`${entry.expenseId}-${entry.rowIndex}`} className="bg-white border border-[#eef0f8] rounded-xl p-3 shadow-xs flex justify-between items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-mono text-[#8a90a6]">{display(entry.date)}</span>
+                    <span className="w-1 h-1 rounded-full bg-gray-300"></span>
+                    <span className="text-xs font-bold text-[#1a1a2e]">{display(entry.vendor)}</span>
+                  </div>
+
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-semibold text-gray-700">{display(entry.category)}</span>
+                    <span className="text-gray-300">•</span>
+                    <span className="text-gray-500">{display(entry.paymentMethod)}</span>
+                    {entry.relatedBookingId && (
+                      <>
+                        <span className="text-gray-300">•</span>
+                        <span className="text-[#4263eb] font-medium">
+                          {bookingMap.get(entry.relatedBookingId) || entry.relatedBookingId}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {entry.notes && (
+                    <p className="text-[10px] text-gray-400 italic mt-0.5 line-clamp-1">Notes: {entry.notes}</p>
+                  )}
+
+                  {entry.receiptLink && (
+                    <div className="mt-1">
+                      <a href={entry.receiptLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#4263eb] hover:underline text-[10px] font-bold cursor-pointer">
+                        View Receipt <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  <span className="text-[11px] font-bold text-[#e03131] bg-[#fff5f5] px-1.5 py-0.5 rounded border border-[#ffe0e0]">
+                    {formatAmount(entry.amount)}
+                  </span>
+                  <div className="flex items-center gap-1 mt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionError('');
+                        setEditingExpense(entry);
+                      }}
+                      disabled={!canWriteExpenses}
+                      className="p-1 rounded text-[#4263eb] hover:bg-[#f8f9ff] disabled:opacity-40 cursor-pointer"
+                      title="Edit expense"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(entry)}
+                      disabled={!canWriteExpenses || deletingExpenseId === entry.expenseId}
+                      className="p-1 rounded text-[#ff6b6b] hover:bg-[#fff5f5] disabled:opacity-40 cursor-pointer"
+                      title="Delete expense"
+                    >
+                      {deletingExpenseId === entry.expenseId ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </div>
       {showAdd && <AddExpenseModal canWriteExpenses={canWriteExpenses} onSave={onSave} onClose={() => setShowAdd(false)} />}

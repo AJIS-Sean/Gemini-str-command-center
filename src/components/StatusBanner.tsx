@@ -54,7 +54,7 @@ function ValueBadge({
 }: {
   value: React.ReactNode;
   label: string;
-  tone?: 'blue' | 'orange' | 'red' | 'green' | 'yellow' | 'muted';
+  tone?: 'blue' | 'orange' | 'red' | 'green' | 'yellow' | 'muted' | 'brand-airbnb' | 'brand-vrbo' | 'brand-manual' | 'brand-blocked';
 }) {
   const toneClasses = {
     blue: 'bg-[#eef4ff] border-[#d9e4ff] text-[#4263eb]',
@@ -62,7 +62,11 @@ function ValueBadge({
     red: 'bg-[#fff1f2] border-[#ffd6dc] text-[#ff4d6d]',
     green: 'bg-[#e0f0e8] border-[#bfe7cf] text-[#2d7e5c]',
     yellow: 'bg-[#fff3c4] border-[#e8c97a] text-[#7a5600]',
-    muted: 'bg-[#f7f8fb] border-[#e4e7f0] text-[#8a90a6]'
+    muted: 'bg-[#f7f8fb] border-[#e4e7f0] text-[#8a90a6]',
+    'brand-airbnb': 'bg-[#fff1f2] border-[#ffd6dc] text-[#ff6b6b]',
+    'brand-vrbo': 'bg-[#eef4ff] border-[#d9e4ff] text-[#5c7cfa]',
+    'brand-manual': 'bg-[#fff8ed] border-[#f6d9b8] text-[#c47a3a]',
+    'brand-blocked': 'bg-[#f3f4f6] border-[#e5e7eb] text-[#6b7280]'
   }[tone];
   const valueClass = String(value).length > 3 ? 'text-lg' : 'text-2xl';
 
@@ -220,7 +224,17 @@ export default function StatusBanner({ bookings, todayDate, turnovers, tasks, ca
         )}
 
         {currentStay ? (
-          <ValueBadge value={nightsLeft} label={nightsLeft === 1 ? 'night left' : 'nights left'} tone="orange" />
+          <ValueBadge
+            value={nightsLeft}
+            label={nightsLeft === 1 ? 'night left' : 'nights left'}
+            tone={
+              currentStay.source === 'airbnb' ? 'brand-airbnb' :
+              currentStay.source === 'vrbo' ? 'brand-vrbo' :
+              currentStay.source === 'manual' ? 'brand-manual' :
+              currentStay.source === 'blocked' ? 'brand-blocked' :
+              'muted'
+            }
+          />
         ) : (
           <ValueBadge value="—" label="no stay" tone="muted" />
         )}

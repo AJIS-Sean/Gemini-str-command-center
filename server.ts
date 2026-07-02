@@ -16,7 +16,7 @@ import {
 import { Booking, SheetWarning, Turnover, TurnoverChecklistKey, TurnoverChecklistPatch } from "./src/types";
 import { calculateTurnoverStatus, TURNOVER_CHECKLIST_ITEMS } from "./src/turnoverUtils";
 import { BookingCreateInput, detectBookingEditSource, validateBookingCreateInput, validateBookingEditInput } from "./src/bookingCreation";
-import { validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput } from "./src/operationsLogging";
+import { validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput, validateHoursEditInput } from "./src/operationsLogging";
 
 dotenv.config();
 
@@ -850,6 +850,159 @@ app.post("/api/hours", async (req, res) => {
     }
     if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
       return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable hours logging.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.patch("/api/hours/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable hours edits.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Hours!A:I",
+    });
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "ENTRY_NOT_FOUND", "The hours entry row could not be found in the Hours tab.");
+    }
+
+    const validation = validateHoursEditInput(req.body);
+    if (!validation.ok || !validation.valuesBI) {
+      return res.status(400).json({
+        success: false,
+        code: "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    const rowNumber = rowIndex + 1;
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        valueInputOption: "USER_ENTERED",
+        data: [
+          {
+            range: `Hours!B${rowNumber}:I${rowNumber}`,
+            values: [validation.valuesBI]
+          }
+        ]
+      }
+    });
+
+    res.json({
+      success: true,
+      updated: true,
+      entryId: rows[rowIndex][0],
+      updatedRanges: [`Hours!B${rowNumber}:I${rowNumber}`]
+    });
+  } catch (error: any) {
+    console.error("Hours edit failed:", error);
+    const message = error.message || "Could not update the hours entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable hours edits.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.delete("/api/hours/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable hours deletes.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const [rowsResult, hoursSheetId] = await Promise.all([
+      sheets.spreadsheets.values.get({
+        spreadsheetId: SHEET_ID,
+        range: "Hours!A:I",
+      }),
+      getSheetIdByTitle(sheets, "Hours")
+    ]);
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "ENTRY_NOT_FOUND", "The hours entry row could not be found in the Hours tab.");
+    }
+    if (hoursSheetId === undefined) {
+      return jsonError(res, 500, "SHEET_NOT_FOUND", "The Hours tab could not be found.");
+    }
+
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        requests: [
+          {
+            deleteDimension: {
+              range: {
+                sheetId: hoursSheetId,
+                dimension: "ROWS",
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1
+              }
+            }
+          }
+        ]
+      }
+    });
+
+    res.json({
+      success: true,
+      deleted: true,
+      entryId: rows[rowIndex][0]
+    });
+  } catch (error: any) {
+    console.error("Hours delete failed:", error);
+    const message = error.message || "Could not delete the hours entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable hours deletes.");
     }
     return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
   }

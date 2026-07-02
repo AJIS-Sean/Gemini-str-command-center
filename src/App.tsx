@@ -259,6 +259,13 @@ export default function App() {
     }
   }, [activeRoute, viewFormat, isLoading]);
 
+  const handleScrollToToday = () => {
+    const todayWeekRow = document.getElementById('str-today-week');
+    if (todayWeekRow) {
+      todayWeekRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
   const handleResetData = () => {
     loadSheetsData();
   };
@@ -355,6 +362,40 @@ export default function App() {
     }
     await loadSheetsData();
     setAppMessage({ type: 'success', text: `Hours saved${result.entryId ? `: ${result.entryId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleUpdateHours = async (entryId: string, payload: HoursCreateInput) => {
+    const response = await fetch(`/api/hours/${encodeURIComponent(entryId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; entryId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable hours edits.'
+        : 'Could not update the hours entry.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Hours updated${result.entryId ? `: ${result.entryId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleDeleteHours = async (entryId: string) => {
+    const response = await fetch(`/api/hours/${encodeURIComponent(entryId)}`, {
+      method: 'DELETE'
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; entryId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable hours deletes.'
+        : 'Could not delete the hours entry.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Hours deleted${result.entryId ? `: ${result.entryId}` : ''}.` });
     window.setTimeout(() => setAppMessage(null), 4000);
   };
 
@@ -495,6 +536,7 @@ export default function App() {
           isRefreshing={isLoading}
           readOnly
           canCreateBookings={usingLiveData && hasWriteScope === true}
+          onTodayClick={handleScrollToToday}
         />
       )}
 
@@ -528,6 +570,8 @@ export default function App() {
             tasks={tasks}
             canWriteHours={usingLiveData && hasWriteScope === true}
             onSave={handleCreateHours}
+            onUpdate={handleUpdateHours}
+            onDelete={handleDeleteHours}
           />
         ) : activeRoute === 'expenses' ? (
           <ExpensesPage

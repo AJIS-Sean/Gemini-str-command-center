@@ -214,3 +214,42 @@ export function validateExpenseEditInput(input: Partial<ExpenseEditInput>): Expe
     notes: cleanText(input.notes)
   };
 }
+
+export type HoursEditInput = HoursCreateInput;
+
+export interface HoursEditValidationResult {
+  ok: boolean;
+  errors: string[];
+  valuesBI?: string[];
+}
+
+export function validateHoursEditInput(input: Partial<HoursEditInput>): HoursEditValidationResult {
+  const errors: string[] = [];
+  const date = cleanText(input.date);
+  const person = cleanText(input.person);
+  const category = cleanText(input.category);
+  const hours = parsePositiveNumber(input.hours, 'Hours', errors);
+
+  if (!date) errors.push('Date is required.');
+  if (date && !isIsoDate(date)) errors.push('Date must use YYYY-MM-DD.');
+  if (person !== 'Sean' && person !== 'Anneza') errors.push('Person must be Sean or Anneza.');
+  if (!category) errors.push('Category is required.');
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  return {
+    ok: true,
+    errors: [],
+    valuesBI: [
+      date,
+      person,
+      category,
+      hours,
+      cleanText(input.relatedBookingId),
+      cleanText(input.relatedTaskId),
+      cleanText(input.description),
+      cleanText(input.notes)
+    ]
+  };
+}
+

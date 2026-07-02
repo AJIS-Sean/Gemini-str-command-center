@@ -12,6 +12,7 @@ interface CalendarControlsProps {
   isRefreshing: boolean;
   readOnly: boolean;
   canCreateBookings: boolean;
+  onTodayClick: () => void;
 }
 
 export default function CalendarControls({
@@ -22,7 +23,8 @@ export default function CalendarControls({
   onRefreshClick,
   onAddBookingClick,
   isRefreshing,
-  canCreateBookings
+  canCreateBookings,
+  onTodayClick
 }: CalendarControlsProps) {
 
   const tabs: { key: ChannelFilter; label: string; bgClass: string }[] = [
@@ -56,6 +58,17 @@ export default function CalendarControls({
 
       {/* Right side operations */}
       <div className="flex gap-2 sm:gap-4 items-center flex-shrink-0 overflow-hidden">
+        {viewFormat === 'calendar' && (
+          <button
+            type="button"
+            onClick={onTodayClick}
+            className="flex items-center gap-1.5 px-3 py-1.5 border border-[#e4e7f5] hover:bg-[#f8f9ff] text-[#4263eb] active:scale-95 duration-100 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0"
+            title="Navigate to Today's week"
+          >
+            Today
+          </button>
+        )}
+
         {/* Calendar vs List format toggle */}
         <div className="flex bg-[#f0f2f8] rounded-full p-0.5 shadow-inner">
           <button
