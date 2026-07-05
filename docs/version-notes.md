@@ -4,6 +4,83 @@
 
 These notes summarize the completed work through the current STR Command Center baseline so a new session can continue without relying on prior chat context.
 
+### Post-v0.8.3 - Financial Reports + Cashflow Ledger
+
+This update adds the first real financial reporting layer and a lightweight cashflow ledger for operating account tracking.
+
+Reports are read-only and calculate P&L from bookings and expenses only. Labor/hours remain available elsewhere in the app but are not included in P&L calculations.
+
+Reports key outcomes:
+
+* Replaced the Reports placeholder with a compact executive dashboard.
+* Added period filters for All periods, YTD, and individual months.
+* Monthly/YTD P&L uses booking `start` month for income assignment.
+* Income uses each eligible booking's `Est. Payout`.
+* Cancelled bookings and blocked records are excluded from income.
+* Expenses are grouped by expense date month.
+* Added income, expenses, net, expense ratio, booking count, booked nights, and average payout per booked night.
+* Added income by source, expenses by category, top expenses, booking income rows, and reconciliation warnings.
+* Reconciliation warnings identify missing payouts, missing/invalid booking starts, missing expense amounts/categories, and expenses linked to unknown bookings.
+
+Cashflow key outcomes:
+
+* Added a top-level Cashflow route.
+* Added Sheet-backed `Ledger` support using `Ledger!A:L`.
+* Added system-managed Booking `Actual Payout` in `Bookings!AD`, populated from confirmed Ledger inflows by related Booking ID.
+* Added ledger create, edit, and delete APIs guarded by Transaction ID row lookup.
+* Added first-save Ledger tab/header bootstrap if the Sheet does not already contain the tab.
+* Confirmed ledger transactions are the source of truth for running balances.
+* Bookings and expenses generate suggested cashflow transactions, but suggestions do not affect balances until confirmed.
+* Booking cashflow suggestions use booking `payoutDate`, not booking start date.
+* Expense suggestions map Business Checking to checking outflows and Business Credit Card to card charges.
+* Confirmed ledger entries hide matching booking/expense suggestions through related Booking ID and Expense ID.
+* Financial reports use `Actual Payout` when present and fall back to `Est. Payout`.
+* Added period, account, and status filters.
+* Added add/edit/delete transaction modal workflow.
+
+Operating accounts:
+
+* `CapitalOne Operating Checking`
+* `RBFCU Operating Checking`
+* `Business Credit Card`
+
+The prior `Operating Checking` account label is treated as `CapitalOne Operating Checking` for display, filters, and running balance calculations so older ledger rows continue to work after the rename.
+
+Cashflow dashboard refinements:
+
+* CapitalOne and RBFCU checking balances are shown as separate KPI cards.
+* Business Credit Card is shown as balance owed.
+* Running ledger table shows separate CapitalOne, RBFCU, and card owed running balances.
+* Suggestions KPI acts as a button.
+* Clicking Suggestions opens/closes a bottom suggested transactions drawer.
+* Suggested transactions are no longer permanently shown in the main page column.
+* Mobile viewport was checked for no document-level horizontal overflow.
+
+Ledger tab mapping:
+
+```text
+A: Transaction ID
+B: Date
+C: Account
+D: Type
+E: Description
+F: Inflow
+G: Outflow
+H: Related Booking ID
+I: Related Expense ID
+J: Transfer Account
+K: Status
+L: Notes
+```
+
+Validation:
+
+* TypeScript lint passes.
+* Validation tests pass.
+* Cashflow route loads at `/cashflow`.
+* Suggestions KPI opens and closes the bottom drawer.
+* Existing `Operating Checking` rows display and calculate as CapitalOne.
+
 ### v0.4 - Booking Details + Related Records Validation
 
 v0.4 established the app as a trustworthy read-only validation tool against real Google Sheet-backed data.

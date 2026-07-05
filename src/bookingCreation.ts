@@ -246,6 +246,7 @@ const PROTECTED_FIELDS = new Set([
   'lastCalendarSync',
   'lastEmailSync',
   'conflictNotes',
+  'actualPayout',
   'v',
   'w',
   'x',
@@ -253,7 +254,8 @@ const PROTECTED_FIELDS = new Set([
   'z',
   'aa',
   'ab',
-  'ac'
+  'ac',
+  'ad'
 ]);
 
 function valueForField(key: string, value: unknown, errors: string[]): string {

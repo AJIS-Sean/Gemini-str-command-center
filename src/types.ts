@@ -28,6 +28,7 @@ export interface Booking {
   lastCalendarSync?: string; // Col AA
   lastEmailSync?: string; // Col AB
   conflictNotes?: string; // Col AC
+  actualPayout?: number; // Col AD
   
   // Backwards compatibility
   pricePerNight: number;
@@ -147,6 +148,35 @@ export interface ExpenseEntry {
   rowIndex?: number;
 }
 
+export type LedgerAccount = 'CapitalOne Operating Checking' | 'RBFCU Operating Checking' | 'Business Credit Card';
+
+export type LedgerTransactionType =
+  | 'Opening Balance'
+  | 'Booking Payout'
+  | 'Expense Payment'
+  | 'Credit Card Charge'
+  | 'Credit Card Payment'
+  | 'Transfer'
+  | 'Adjustment';
+
+export type LedgerTransactionStatus = 'confirmed' | 'pending' | 'void';
+
+export interface LedgerEntry {
+  transactionId: string; // Col A
+  date: string; // Col B
+  account: LedgerAccount | string; // Col C
+  type: LedgerTransactionType | string; // Col D
+  description: string; // Col E
+  inflow?: number; // Col F
+  outflow?: number; // Col G
+  relatedBookingId: string; // Col H
+  relatedExpenseId: string; // Col I
+  transferAccount: LedgerAccount | string; // Col J
+  status: LedgerTransactionStatus; // Col K
+  notes: string; // Col L
+  rowIndex?: number;
+}
+
 export interface SheetWarning {
   tab: string;
   code: string;
@@ -167,6 +197,7 @@ export interface SheetsDataResponse {
   tasks: Task[];
   hours: HourEntry[];
   expenses: ExpenseEntry[];
+  ledger: LedgerEntry[];
   settings: SheetSettings;
   warnings: SheetWarning[];
   loadedAt: string;

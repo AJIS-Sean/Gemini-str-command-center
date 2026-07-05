@@ -4,6 +4,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Landmark,
   ListTodo,
   LogOut,
   Receipt,
@@ -12,7 +13,7 @@ import {
   User
 } from 'lucide-react';
 
-export type AppRoute = 'calendar' | 'tasks' | 'hours' | 'expenses' | 'reports';
+export type AppRoute = 'calendar' | 'tasks' | 'hours' | 'expenses' | 'reports' | 'cashflow';
 
 interface TopNavProps {
   searchQuery: string;
@@ -30,7 +31,8 @@ const NAV_ITEMS: { route: AppRoute; label: string; icon: React.ComponentType<{ c
   { route: 'tasks', label: 'Tasks', icon: ListTodo },
   { route: 'hours', label: 'Hours', icon: Clock },
   { route: 'expenses', label: 'Expenses', icon: Receipt },
-  { route: 'reports', label: 'Reports', icon: BarChart3 }
+  { route: 'reports', label: 'Reports', icon: BarChart3 },
+  { route: 'cashflow', label: 'Cashflow', icon: Landmark }
 ];
 
 export default function TopNav({

@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { matchesBookingControls } from './bookingFilters';
 import { monthlyEstimatedPayout } from './bookingMetrics';
 import { findRelatedCalendarImports, findRelatedTasks, findRelatedTurnovers } from './relatedRecords';
-import { parseBookingRow, parseCurrency, parseExpenseRow, parseHourRow, parseTaskRow, parseTurnoverRow } from './sheetParsing';
+import { parseBookingRow, parseCurrency, parseExpenseRow, parseHourRow, parseLedgerRow, parseTaskRow, parseTurnoverRow } from './sheetParsing';
 import { Booking, CalendarImport } from './types';
 import { evaluatePropertyStatus, evaluateTurnoverPill } from './statusDecision';
 import { calculateTurnoverStatus, findMatchingTurnover } from './turnoverUtils';
 import { detectBookingEditSource, generateBookingId, generateManualBookingId, validateBookingCreateInput, validateBookingEditInput, validateManualBookingCreateInput } from './bookingCreation';
-import { generateExpenseId, generateHourEntryId, validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput } from './operationsLogging';
+import { generateExpenseId, generateHourEntryId, generateLedgerTransactionId, validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput, validateLedgerCreateInput, validateLedgerEditInput } from './operationsLogging';
+import { calculateFinancialReport, getFinancialReportPeriodOptions } from './financialReports';
+import { BUSINESS_CREDIT_CARD, CAPITAL_ONE_CHECKING, RBFCU_CHECKING, calculateCashflowReport } from './cashflow';
+import { bookingIncomeAmount, calculateActualPayoutsByBooking } from './actualPayouts';
 
 function row(values: Record<number, string>): string[] {
   const result: string[] = [];
@@ -67,6 +70,7 @@ assert.equal(expenseEntry.receiptLink, 'https://example.com/receipt');
 
 assert.equal(generateHourEntryId(['HRS-20260622-001'], new Date('2026-06-22T10:00:00-05:00')), 'HRS-20260622-002');
 assert.equal(generateExpenseId(['EXP-20260622-001'], new Date('2026-06-22T10:00:00-05:00')), 'EXP-20260622-002');
+assert.equal(generateLedgerTransactionId(['LED-20260622-001'], new Date('2026-06-22T10:00:00-05:00')), 'LED-20260622-002');
 
 const hoursCreate = validateHoursCreateInput({
   date: '2026-06-22',
@@ -134,6 +138,74 @@ assert.equal(invalidExpenseCreate.ok, false);
 assert.match(invalidExpenseCreate.errors.join(' '), /Amount/);
 assert.match(invalidExpenseCreate.errors.join(' '), /Vendor/);
 
+const ledgerEntry = parseLedgerRow(row({
+  0: 'LED-001',
+  1: '2026-06-22',
+  2: 'CapitalOne Operating Checking',
+  3: 'Opening Balance',
+  4: 'Initial operating balance',
+  5: '$1,000',
+  10: 'Confirmed',
+  11: 'Seed balance'
+}), 0);
+assert.equal(ledgerEntry.date, '2026-06-22');
+assert.equal(ledgerEntry.inflow, 1000);
+assert.equal(ledgerEntry.status, 'confirmed');
+
+const ledgerCreate = validateLedgerCreateInput({
+  date: '2026-06-22',
+  account: 'CapitalOne Operating Checking',
+  type: 'Booking Payout',
+  description: 'Guest payout',
+  inflow: '1250',
+  outflow: '',
+  relatedBookingId: 'BK-100',
+  status: 'confirmed'
+}, []);
+assert.equal(ledgerCreate.ok, true);
+assert.equal(ledgerCreate.row?.length, 12);
+assert.equal(ledgerCreate.row?.[2], 'CapitalOne Operating Checking');
+assert.equal(ledgerCreate.row?.[5], '1250');
+
+const rbfcuLedgerCreate = validateLedgerCreateInput({
+  date: '2026-06-22',
+  account: 'RBFCU Operating Checking',
+  type: 'Opening Balance',
+  description: 'RBFCU opening balance',
+  inflow: '300',
+  outflow: '',
+  status: 'confirmed'
+}, []);
+assert.equal(rbfcuLedgerCreate.ok, true);
+assert.equal(rbfcuLedgerCreate.row?.[2], 'RBFCU Operating Checking');
+
+const ledgerEdit = validateLedgerEditInput({
+  date: '2026-06-23',
+  account: 'Business Credit Card',
+  type: 'Credit Card Charge',
+  description: 'Supplies',
+  inflow: '',
+  outflow: '25',
+  relatedExpenseId: 'EXP-001',
+  status: 'confirmed'
+});
+assert.equal(ledgerEdit.ok, true);
+assert.equal(ledgerEdit.valuesBL?.length, 11);
+assert.equal(ledgerEdit.valuesBL?.[1], 'Business Credit Card');
+
+const invalidLedger = validateLedgerCreateInput({
+  date: '2026-06-22',
+  account: 'Unknown',
+  type: 'Booking Payout',
+  description: '',
+  inflow: '',
+  outflow: ''
+}, []);
+assert.equal(invalidLedger.ok, false);
+assert.match(invalidLedger.errors.join(' '), /Account/);
+assert.match(invalidLedger.errors.join(' '), /Description/);
+assert.match(invalidLedger.errors.join(' '), /inflow or outflow/);
+
 const baseBooking = parseBookingRow(row({
   0: 'BK-100',
   1: 'Airbnb',
@@ -144,8 +216,10 @@ const baseBooking = parseBookingRow(row({
   9: 'Confirmed',
   17: '$1,250',
   21: 'CAL-100',
-  23: 'Airbnb'
+  23: 'Airbnb',
+  29: '$1,225.50'
 }), 1);
+assert.equal(baseBooking.actualPayout, 1225.5);
 
 const idTurnover = parseTurnoverRow(row({
   0: 'TO-ID',
@@ -552,5 +626,411 @@ const invalidEditInteger = validateBookingEditInput({
 }, directEditRow, 24, 'manual');
 assert.equal(invalidEditInteger.ok, false);
 assert.match(invalidEditInteger.errors.join(' '), /Pets/);
+
+const protectedActualPayoutEdit = validateBookingEditInput({
+  expectedBookingId: 'MAN-20260622-010',
+  expectedRowIndex: 24,
+  updates: { actualPayout: '1200' }
+}, directEditRow, 24, 'manual');
+assert.equal(protectedActualPayoutEdit.ok, false);
+assert.equal(protectedActualPayoutEdit.code, 'PROTECTED_FIELD');
+assert.match(protectedActualPayoutEdit.errors.join(' '), /actualPayout/);
+
+const financialBookings: Booking[] = [
+  parseBookingRow(row({
+    0: 'FIN-AIR-001',
+    1: 'Airbnb',
+    2: 'July Airbnb',
+    4: '2026-07-02',
+    5: '2026-07-05',
+    6: '3',
+    9: 'Confirmed',
+    17: '900',
+    18: '2026-07-04',
+    23: 'Airbnb'
+  }), 30),
+  parseBookingRow(row({
+    0: 'FIN-VRB-001',
+    1: 'VRBO',
+    2: 'July VRBO',
+    4: '2026-07-10',
+    5: '2026-07-12',
+    6: '2',
+    9: 'Confirmed',
+    17: '600',
+    18: '2026-07-12',
+    23: 'VRBO'
+  }), 31),
+  parseBookingRow(row({
+    0: 'FIN-MAN-001',
+    1: 'Manual/Direct',
+    2: 'June Direct',
+    4: '2026-06-20',
+    5: '2026-06-22',
+    6: '2',
+    9: 'Confirmed',
+    17: '500',
+    18: '2026-06-24',
+    23: 'Manual'
+  }), 32),
+  parseBookingRow(row({
+    0: 'FIN-CAN-001',
+    1: 'Airbnb',
+    2: 'Cancelled July',
+    4: '2026-07-15',
+    5: '2026-07-16',
+    6: '1',
+    9: 'Cancelled',
+    17: '300',
+    23: 'Airbnb'
+  }), 33),
+  parseBookingRow(row({
+    0: 'FIN-BLK-001',
+    1: 'Blocked',
+    2: 'Owner Block',
+    4: '2026-07-18',
+    5: '2026-07-20',
+    6: '2',
+    9: 'Confirmed',
+    17: '400',
+    23: 'Blocked'
+  }), 34),
+  parseBookingRow(row({
+    0: 'FIN-MISS-001',
+    1: 'Airbnb',
+    2: 'Missing Payout',
+    4: '2026-07-22',
+    5: '2026-07-24',
+    6: '2',
+    9: 'Confirmed',
+    17: '0',
+    23: 'Airbnb'
+  }), 35),
+  parseBookingRow(row({
+    0: 'FIN-BADSTART-001',
+    1: 'VRBO',
+    2: 'Bad Start',
+    4: '',
+    5: '2026-07-29',
+    9: 'Confirmed',
+    17: '700',
+    23: 'VRBO'
+  }), 36)
+];
+
+const financialExpenses = [
+  parseExpenseRow(row({
+    0: 'FIN-EXP-001',
+    1: '2026-07-03',
+    2: 'Cleaner',
+    3: 'Cleaning',
+    4: '200',
+    5: 'Business Checking',
+    6: 'FIN-AIR-001'
+  }), 20),
+  parseExpenseRow(row({
+    0: 'FIN-EXP-002',
+    1: '2026-07-08',
+    2: 'Supply Store',
+    3: 'Supplies',
+    4: '50',
+    5: 'Business Credit Card',
+    6: 'UNKNOWN-BOOKING'
+  }), 21),
+  parseExpenseRow(row({
+    0: 'FIN-EXP-003',
+    1: '2026-06-21',
+    2: 'Repair Co',
+    3: 'Repairs',
+    4: '100',
+    5: 'Business Credit Card'
+  }), 22),
+  parseExpenseRow(row({
+    0: 'FIN-EXP-004',
+    1: '2026-07-12',
+    2: 'Missing Amount',
+    3: 'Maintenance',
+    5: 'Business Checking'
+  }), 23),
+  parseExpenseRow(row({
+    0: 'FIN-EXP-005',
+    1: '2026-07-13',
+    2: 'Missing Category',
+    4: '25',
+    5: 'Business Checking'
+  }), 24)
+];
+
+const financialToday = new Date('2026-07-04T10:00:00-05:00');
+const financialReport = calculateFinancialReport(financialBookings, financialExpenses, '2026-07', financialToday);
+assert.equal(financialReport.periodLabel, 'July 2026 P&L');
+assert.equal(financialReport.selected.income, 1500);
+assert.equal(financialReport.selected.expenses, 275);
+assert.equal(financialReport.selected.net, 1225);
+assert.equal(financialReport.selected.bookingCount, 3);
+assert.equal(financialReport.selected.bookedNights, 7);
+assert.equal(Math.round(financialReport.selected.averagePayoutPerBookedNight || 0), 214);
+assert.equal(financialReport.comparisonLabel, 'YTD 2026');
+assert.equal(financialReport.comparison.income, 2000);
+assert.equal(financialReport.comparison.expenses, 375);
+assert.equal(financialReport.incomeBySource.find(item => item.key === 'airbnb')?.amount, 900);
+assert.equal(financialReport.incomeBySource.find(item => item.key === 'vrbo')?.amount, 600);
+assert.equal(financialReport.expensesByCategory.find(item => item.key === 'Cleaning')?.amount, 200);
+assert.equal(financialReport.expensesByCategory.find(item => item.key === 'Supplies')?.amount, 50);
+assert.equal(financialReport.warnings.missingPayoutBookings.map(booking => booking.id).join(','), 'FIN-MISS-001');
+assert.equal(financialReport.warnings.invalidStartBookings.map(booking => booking.id).join(','), 'FIN-BADSTART-001');
+assert.equal(financialReport.warnings.missingAmountExpenses.map(expense => expense.expenseId).join(','), 'FIN-EXP-004');
+assert.equal(financialReport.warnings.missingCategoryExpenses.map(expense => expense.expenseId).join(','), 'FIN-EXP-005');
+assert.equal(financialReport.warnings.unknownBookingExpenses.map(expense => expense.expenseId).join(','), 'FIN-EXP-002');
+
+const financialYtdReport = calculateFinancialReport(financialBookings, financialExpenses, 'ytd', financialToday);
+assert.equal(financialYtdReport.periodLabel, 'YTD 2026 P&L');
+assert.equal(financialYtdReport.selected.income, 2000);
+assert.equal(financialYtdReport.selected.expenses, 375);
+assert.equal(financialYtdReport.comparisonLabel, 'All Periods');
+
+const financialAllReport = calculateFinancialReport(financialBookings, financialExpenses, 'all', financialToday);
+assert.equal(financialAllReport.periodLabel, 'All Periods P&L');
+assert.equal(financialAllReport.selected.income, 2000);
+assert.equal(financialAllReport.selected.expenses, 375);
+assert.equal(financialAllReport.comparisonLabel, 'YTD 2026');
+
+const financialPeriodOptions = getFinancialReportPeriodOptions(financialBookings, financialExpenses, financialToday);
+assert.deepEqual(financialPeriodOptions.slice(0, 4).map(option => option.value), ['all', 'ytd', '2026-07', '2026-06']);
+
+const actualPayoutLedger = [
+  parseLedgerRow(row({
+    0: 'LED-ACTUAL-ONE',
+    1: '2026-07-04',
+    2: 'CapitalOne Operating Checking',
+    3: 'Booking Payout',
+    4: 'First payout',
+    5: '700',
+    7: 'FIN-AIR-001',
+    10: 'confirmed'
+  }), 40),
+  parseLedgerRow(row({
+    0: 'LED-ACTUAL-TWO',
+    1: '2026-07-05',
+    2: 'RBFCU Operating Checking',
+    3: 'Booking Payout',
+    4: 'Second payout',
+    5: '225.5',
+    7: 'fin-air-001',
+    10: 'confirmed'
+  }), 41),
+  parseLedgerRow(row({
+    0: 'LED-ACTUAL-PENDING',
+    1: '2026-07-06',
+    2: 'CapitalOne Operating Checking',
+    3: 'Booking Payout',
+    4: 'Pending payout',
+    5: '100',
+    7: 'FIN-AIR-001',
+    10: 'pending'
+  }), 42),
+  parseLedgerRow(row({
+    0: 'LED-ACTUAL-VOID',
+    1: '2026-07-07',
+    2: 'CapitalOne Operating Checking',
+    3: 'Booking Payout',
+    4: 'Void payout',
+    5: '100',
+    7: 'FIN-VRB-001',
+    10: 'void'
+  }), 43),
+  parseLedgerRow(row({
+    0: 'LED-ACTUAL-OUTFLOW',
+    1: '2026-07-08',
+    2: 'CapitalOne Operating Checking',
+    3: 'Expense Payment',
+    4: 'Not a payout',
+    6: '100',
+    7: 'FIN-AIR-001',
+    10: 'confirmed'
+  }), 44)
+];
+const actualPayoutsByBooking = calculateActualPayoutsByBooking(actualPayoutLedger);
+assert.equal(actualPayoutsByBooking.get('FIN-AIR-001'), 925.5);
+assert.equal(actualPayoutsByBooking.has('FIN-VRB-001'), false);
+
+const actualPayoutReport = calculateFinancialReport([
+  parseBookingRow(row({
+    0: 'FIN-ACTUAL-001',
+    1: 'Airbnb',
+    2: 'Actual Payout Guest',
+    4: '2026-07-02',
+    5: '2026-07-05',
+    6: '3',
+    9: 'Confirmed',
+    17: '900',
+    23: 'Airbnb',
+    29: '925.5'
+  }), 45),
+  parseBookingRow(row({
+    0: 'FIN-FALLBACK-001',
+    1: 'VRBO',
+    2: 'Estimated Payout Guest',
+    4: '2026-07-10',
+    5: '2026-07-12',
+    6: '2',
+    9: 'Confirmed',
+    17: '600',
+    23: 'VRBO'
+  }), 46),
+  parseBookingRow(row({
+    0: 'FIN-NO-PAYOUT-001',
+    1: 'Airbnb',
+    2: 'No Payout Guest',
+    4: '2026-07-15',
+    5: '2026-07-16',
+    6: '1',
+    9: 'Confirmed',
+    23: 'Airbnb'
+  }), 47)
+], [], '2026-07', financialToday);
+assert.equal(bookingIncomeAmount(actualPayoutReport.bookingIncomeRows[0].booking), 925.5);
+assert.equal(actualPayoutReport.selected.income, 1525.5);
+assert.equal(actualPayoutReport.bookingIncomeRows.find(row => row.booking.id === 'FIN-ACTUAL-001')?.amount, 925.5);
+assert.equal(actualPayoutReport.bookingIncomeRows.find(row => row.booking.id === 'FIN-FALLBACK-001')?.amount, 600);
+assert.equal(actualPayoutReport.warnings.missingPayoutBookings.map(booking => booking.id).join(','), 'FIN-NO-PAYOUT-001');
+
+const cashflowLedger = [
+  parseLedgerRow(row({
+    0: 'LED-OPEN',
+    1: '2026-06-01',
+    2: 'CapitalOne Operating Checking',
+    3: 'Opening Balance',
+    4: 'Opening balance',
+    5: '1000',
+    10: 'confirmed'
+  }), 0),
+  parseLedgerRow(row({
+    0: 'LED-RBFCU-OPEN',
+    1: '2026-06-02',
+    2: 'RBFCU Operating Checking',
+    3: 'Opening Balance',
+    4: 'RBFCU opening balance',
+    5: '300',
+    10: 'confirmed'
+  }), 1),
+  parseLedgerRow(row({
+    0: 'LED-PAYOUT',
+    1: '2026-06-24',
+    2: 'CapitalOne Operating Checking',
+    3: 'Booking Payout',
+    4: 'June Direct payout',
+    5: '500',
+    7: 'FIN-MAN-001',
+    10: 'confirmed'
+  }), 2),
+  parseLedgerRow(row({
+    0: 'LED-CHECKING-EXP',
+    1: '2026-06-25',
+    2: 'CapitalOne Operating Checking',
+    3: 'Expense Payment',
+    4: 'Repair Co',
+    6: '100',
+    8: 'FIN-EXP-003',
+    10: 'confirmed'
+  }), 3),
+  parseLedgerRow(row({
+    0: 'LED-CC-CHARGE',
+    1: '2026-07-03',
+    2: 'Business Credit Card',
+    3: 'Credit Card Charge',
+    4: 'Cleaner',
+    6: '200',
+    8: 'FIN-EXP-001',
+    10: 'confirmed'
+  }), 4),
+  parseLedgerRow(row({
+    0: 'LED-CC-PAYMENT',
+    1: '2026-07-15',
+    2: 'CapitalOne Operating Checking',
+    3: 'Credit Card Payment',
+    4: 'Card payment',
+    6: '50',
+    9: 'Business Credit Card',
+    10: 'confirmed'
+  }), 5)
+];
+
+const cashflowReport = calculateCashflowReport(cashflowLedger, financialBookings, financialExpenses, 'all', financialToday);
+assert.equal(cashflowReport.capitalOneBalance, 1350);
+assert.equal(cashflowReport.rbfcuBalance, 300);
+assert.equal(cashflowReport.checkingBalance, 1650);
+assert.equal(cashflowReport.creditCardBalance, 150);
+assert.equal(cashflowReport.periodInflow, 1800);
+assert.equal(cashflowReport.periodOutflow, 350);
+assert.equal(cashflowReport.periodNet, 1450);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-MAN-001'), false);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-AIR-001'), true);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-VRB-001'), true);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-MISS-001'), true);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-BADSTART-001'), true);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-CAN-001'), false);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-BLK-001'), false);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'expense-FIN-EXP-003'), false);
+assert.equal(cashflowReport.suggestions.some(suggestion => suggestion.suggestionId === 'expense-FIN-EXP-002'), true);
+const airbnbPayoutSuggestion = cashflowReport.suggestions.find(suggestion => suggestion.suggestionId === 'booking-FIN-AIR-001');
+assert.equal(airbnbPayoutSuggestion?.label, 'Airbnb July Airbnb Payout');
+assert.equal(airbnbPayoutSuggestion?.payload.description, 'Airbnb July Airbnb Payout');
+const missingPayoutSuggestion = cashflowReport.suggestions.find(suggestion => suggestion.suggestionId === 'booking-FIN-MISS-001');
+assert.equal(missingPayoutSuggestion?.payload.inflow, '');
+assert.equal(missingPayoutSuggestion?.payload.date, '2026-07-22');
+assert.match(missingPayoutSuggestion?.reason || '', /missing payout date and missing estimated payout/);
+
+const cashflowJulyReport = calculateCashflowReport(cashflowLedger, financialBookings, financialExpenses, '2026-07', financialToday);
+assert.equal(cashflowJulyReport.periodInflow, 0);
+assert.equal(cashflowJulyReport.periodOutflow, 250);
+assert.equal(cashflowJulyReport.periodNet, -250);
+assert.equal(cashflowJulyReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-AIR-001'), true);
+assert.equal(cashflowJulyReport.suggestions.some(suggestion => suggestion.suggestionId === 'booking-FIN-BADSTART-001'), true);
+
+const cashflowSplitLedgerReport = calculateCashflowReport([
+  ...cashflowLedger,
+  parseLedgerRow(row({
+    0: 'LED-LEGACY-CHECKING',
+    1: '2026-06-03',
+    2: 'Operating Checking',
+    3: 'Opening Balance',
+    4: 'Legacy operating balance',
+    5: '25',
+    10: 'confirmed'
+  }), 6),
+  parseLedgerRow(row({
+    0: 'LED-RBFCU-TO-CAPITALONE',
+    1: '2026-06-26',
+    2: 'RBFCU Operating Checking',
+    3: 'Transfer',
+    4: 'Transfer to CapitalOne',
+    6: '100',
+    9: 'CapitalOne Operating Checking',
+    10: 'confirmed'
+  }), 7)
+], financialBookings, financialExpenses, 'all', financialToday);
+const capitalOneLedgerRows = cashflowSplitLedgerReport.ledgerRows.filter(row => row.ledgerAccount === CAPITAL_ONE_CHECKING);
+const rbfcuLedgerRows = cashflowSplitLedgerReport.ledgerRows.filter(row => row.ledgerAccount === RBFCU_CHECKING);
+const cardLedgerRows = cashflowSplitLedgerReport.ledgerRows.filter(row => row.ledgerAccount === BUSINESS_CREDIT_CARD);
+assert.deepEqual(capitalOneLedgerRows.map(row => row.entry.transactionId), [
+  'LED-CC-PAYMENT',
+  'LED-RBFCU-TO-CAPITALONE',
+  'LED-CHECKING-EXP',
+  'LED-PAYOUT',
+  'LED-LEGACY-CHECKING',
+  'LED-OPEN'
+]);
+assert.deepEqual(rbfcuLedgerRows.map(row => row.entry.transactionId), ['LED-RBFCU-TO-CAPITALONE', 'LED-RBFCU-OPEN']);
+assert.deepEqual(cardLedgerRows.map(row => row.entry.transactionId), ['LED-CC-PAYMENT', 'LED-CC-CHARGE']);
+assert.equal(capitalOneLedgerRows.find(row => row.entry.transactionId === 'LED-LEGACY-CHECKING')?.ledgerRunningBalance, 1025);
+assert.equal(capitalOneLedgerRows.find(row => row.entry.transactionId === 'LED-RBFCU-TO-CAPITALONE')?.ledgerAmount, 100);
+assert.equal(capitalOneLedgerRows.find(row => row.entry.transactionId === 'LED-RBFCU-TO-CAPITALONE')?.ledgerRunningBalance, 1525);
+assert.equal(rbfcuLedgerRows.find(row => row.entry.transactionId === 'LED-RBFCU-TO-CAPITALONE')?.ledgerAmount, -100);
+assert.equal(rbfcuLedgerRows.find(row => row.entry.transactionId === 'LED-RBFCU-TO-CAPITALONE')?.ledgerRunningBalance, 200);
+assert.equal(capitalOneLedgerRows.find(row => row.entry.transactionId === 'LED-CC-PAYMENT')?.ledgerAmount, -50);
+assert.equal(cardLedgerRows.find(row => row.entry.transactionId === 'LED-CC-CHARGE')?.ledgerAmount, 200);
+assert.equal(cardLedgerRows.find(row => row.entry.transactionId === 'LED-CC-PAYMENT')?.ledgerAmount, -50);
+assert.equal(cardLedgerRows.find(row => row.entry.transactionId === 'LED-CC-PAYMENT')?.ledgerRunningBalance, 150);
 
 console.log('v0.4-v0.8 validation tests passed');

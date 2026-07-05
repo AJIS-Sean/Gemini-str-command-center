@@ -36,6 +36,13 @@ export default function CalendarGrid({
   } | null>(null);
 
   const showBookingTooltip = (booking: Booking, event: React.MouseEvent<HTMLDivElement>) => {
+    const shouldDisableTooltip = window.matchMedia('(max-width: 767px)').matches
+      || !window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (shouldDisableTooltip) {
+      setHoveredBooking(null);
+      return;
+    }
+
     const rect = event.currentTarget.getBoundingClientRect();
     const width = 240;
     const estimatedHeight = booking.notes ? 148 : 118;
@@ -428,6 +435,7 @@ export default function CalendarGrid({
                               key={bk.id}
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setHoveredBooking(null);
                                 onBookingClick(bk);
                               }}
                               onMouseEnter={(event) => showBookingTooltip(bk, event)}

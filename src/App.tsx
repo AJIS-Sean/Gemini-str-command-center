@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Booking, Turnover, CalendarImport, Task, SheetSettings, SheetWarning, SheetsDataResponse, DerivedTurnover, ChannelFilter, TurnoverChecklistPatch, HourEntry, ExpenseEntry } from './types';
+import { Booking, Turnover, CalendarImport, Task, SheetSettings, SheetWarning, SheetsDataResponse, DerivedTurnover, ChannelFilter, TurnoverChecklistPatch, HourEntry, ExpenseEntry, LedgerEntry } from './types';
 import TopNav, { AppRoute } from './components/TopNav';
 import StatusBanner from './components/StatusBanner';
 import CalendarControls from './components/CalendarControls';
@@ -11,19 +11,22 @@ import TurnoverReadinessModal from './components/TurnoverReadinessModal';
 import AddManualBookingModal from './components/AddManualBookingModal';
 import HoursPage from './components/HoursPage';
 import ExpensesPage from './components/ExpensesPage';
-import { AlertTriangle, BarChart3, Clock, Database, ListTodo, Loader2, Receipt, RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import ReportsPage from './components/ReportsPage';
+import CashflowPage from './components/CashflowPage';
+import { AlertTriangle, Clock, Database, ListTodo, Loader2, Receipt, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import { formatCurrency, isRevenueEligibleBooking } from './bookingMetrics';
 import { nightsBetween } from './dateUtils';
 import { matchesBookingControls } from './bookingFilters';
 import { BookingCreateInput, BookingEditInput } from './bookingCreation';
-import { ExpenseCreateInput, ExpenseEditInput, HoursCreateInput } from './operationsLogging';
+import { ExpenseCreateInput, ExpenseEditInput, HoursCreateInput, LedgerCreateInput, LedgerEditInput } from './operationsLogging';
 
 const ROUTE_PATHS: Record<AppRoute, string> = {
   calendar: '/calendar',
   tasks: '/tasks',
   hours: '/hours',
   expenses: '/expenses',
-  reports: '/reports'
+  reports: '/reports',
+  cashflow: '/cashflow'
 };
 
 function routeFromPathname(pathname: string): AppRoute {
@@ -43,21 +46,13 @@ function bookingSourceLabel(source: Booking['source']) {
   return source === 'unknown' ? 'unknown' : source;
 }
 
-function WorkspacePanel({ route, tasks }: { route: 'tasks' | 'reports'; tasks: Task[] }) {
+function WorkspacePanel({ tasks }: { tasks: Task[] }) {
   const meta = {
-    tasks: {
-      icon: ListTodo,
-      title: 'Tasks',
-      eyebrow: `${tasks.length} sheet records`,
-      detail: 'Task review and updates are next in the operations queue.'
-    },
-    reports: {
-      icon: BarChart3,
-      title: 'Reports',
-      eyebrow: 'Reports',
-      detail: 'Performance and reconciliation reports will be added here.'
-    }
-  }[route];
+    icon: ListTodo,
+    title: 'Tasks',
+    eyebrow: `${tasks.length} sheet records`,
+    detail: 'Task review and updates are next in the operations queue.'
+  };
   const Icon = meta.icon;
 
   return (
@@ -94,6 +89,7 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [hours, setHours] = useState<HourEntry[]>([]);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>([]);
+  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [settings, setSettings] = useState<SheetSettings>({ propertyName: "STR Command Center" });
   const [warnings, setWarnings] = useState<SheetWarning[]>([]);
   const [loadedAt, setLoadedAt] = useState<string | null>(null);
@@ -131,14 +127,14 @@ export default function App() {
     }
   }
 
-  async function loadSheetsData(options: { silent?: boolean } = {}) {
+  async function loadSheetsData(options: { silent?: boolean; syncTurnovers?: boolean } = {}) {
     const silent = options.silent === true;
+    const syncTurnovers = options.syncTurnovers !== false;
     if (!silent) {
       setIsLoading(true);
     }
     try {
-      loadAuthStatus();
-      const response = await fetch('/api/data');
+      const response = await fetch(syncTurnovers ? '/api/data' : '/api/data?skipTurnoverSync=1');
       const data = await response.json().catch(() => null) as Partial<SheetsDataResponse> | null;
       if (response.status === 401) {
         setUsingLiveData(false);
@@ -150,6 +146,7 @@ export default function App() {
         setTasks([]);
         setHours([]);
         setExpenses([]);
+        setLedger([]);
         setWarnings(data?.warnings || []);
         return;
       }
@@ -167,6 +164,7 @@ export default function App() {
         setTasks(data.tasks || []);
         setHours(data.hours || []);
         setExpenses(data.expenses || []);
+        setLedger(data.ledger || []);
         if (data.settings) {
           setSettings(data.settings);
         }
@@ -175,7 +173,6 @@ export default function App() {
         setUsingLiveData(true);
         setSheetError(null);
         setSheetErrorCode(null);
-        loadAuthStatus();
       } else {
         setSheetError(data.error || "Sheets parsing error.");
         setSheetErrorCode(data.code || "SHEETS_LOAD_FAILED");
@@ -186,8 +183,8 @@ export default function App() {
         setTasks([]);
         setHours([]);
         setExpenses([]);
+        setLedger([]);
         setWarnings(data.warnings || []);
-        loadAuthStatus();
       }
     } catch (err: any) {
       console.warn("Could not fetch Google Sheets data.", err);
@@ -200,9 +197,10 @@ export default function App() {
       setTasks([]);
       setHours([]);
       setExpenses([]);
+      setLedger([]);
       setWarnings(err.warnings || []);
-      loadAuthStatus();
     } finally {
+      await loadAuthStatus();
       if (!silent) {
         setIsLoading(false);
       }
@@ -241,8 +239,8 @@ export default function App() {
       if (!usingLiveData || document.hidden || showSettingsModal || showAddBookingModal || selectedBooking || selectedTurnover) {
         return;
       }
-      loadSheetsData({ silent: true });
-    }, 30000);
+      loadSheetsData({ silent: true, syncTurnovers: false });
+    }, 120000);
 
     return () => window.clearInterval(refreshInterval);
   }, [usingLiveData, showSettingsModal, showAddBookingModal, selectedBooking, selectedTurnover]);
@@ -451,6 +449,58 @@ export default function App() {
     window.setTimeout(() => setAppMessage(null), 4000);
   };
 
+  const handleCreateLedger = async (payload: LedgerCreateInput) => {
+    const response = await fetch('/api/ledger', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; transactionId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable ledger transactions.'
+        : 'Could not save the ledger transaction.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Ledger saved${result.transactionId ? `: ${result.transactionId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleUpdateLedger = async (transactionId: string, payload: LedgerEditInput) => {
+    const response = await fetch(`/api/ledger/${encodeURIComponent(transactionId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; transactionId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable ledger edits.'
+        : 'Could not update the ledger transaction.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Ledger updated${result.transactionId ? `: ${result.transactionId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleDeleteLedger = async (transactionId: string) => {
+    const response = await fetch(`/api/ledger/${encodeURIComponent(transactionId)}`, {
+      method: 'DELETE'
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; transactionId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const fallback = result?.code === 'WRITE_SCOPE_REQUIRED'
+        ? 'Reconnect Google Sheets to enable ledger deletes.'
+        : 'Could not delete the ledger transaction.';
+      throw new Error(result?.error || fallback);
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Ledger deleted${result.transactionId ? `: ${result.transactionId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
   // Filter lists for the List text tab view fallback
   const filteredListBookings = bookings.filter((b) => matchesBookingControls(b, activeTab, searchQuery));
 
@@ -513,16 +563,18 @@ export default function App() {
       )}
 
       {/* ZONE 2: High fidelity stay banners and checklists */}
-      <StatusBanner 
-        bookings={bookings}
-        todayDate={todayDate}
-        turnovers={turnovers}
-        tasks={tasks}
-        calendarImports={calendarImports}
-        settings={settings}
-        canWriteTurnovers={hasWriteScope === true}
-        onTurnoverClick={setSelectedTurnover}
-      />
+      {activeRoute !== 'reports' && activeRoute !== 'cashflow' && (
+        <StatusBanner
+          bookings={bookings}
+          todayDate={todayDate}
+          turnovers={turnovers}
+          tasks={tasks}
+          calendarImports={calendarImports}
+          settings={settings}
+          canWriteTurnovers={hasWriteScope === true}
+          onTurnoverClick={setSelectedTurnover}
+        />
+      )}
 
       {/* ZONE 3: Segmented filtering tabs, view toggle controls */}
       {activeRoute === 'calendar' && (
@@ -582,8 +634,20 @@ export default function App() {
             onUpdate={handleUpdateExpense}
             onDelete={handleDeleteExpense}
           />
+        ) : activeRoute === 'reports' ? (
+          <ReportsPage bookings={bookings} expenses={expenses} />
+        ) : activeRoute === 'cashflow' ? (
+          <CashflowPage
+            ledger={ledger}
+            bookings={bookings}
+            expenses={expenses}
+            canWriteLedger={usingLiveData && hasWriteScope === true}
+            onSave={handleCreateLedger}
+            onUpdate={handleUpdateLedger}
+            onDelete={handleDeleteLedger}
+          />
         ) : activeRoute !== 'calendar' ? (
-          <WorkspacePanel route={activeRoute} tasks={tasks} />
+          <WorkspacePanel tasks={tasks} />
         ) : viewFormat === 'calendar' ? (
           /* ZONE 4 + 5: Multiweek scrollable visual calendar command grid */
           <CalendarGrid 

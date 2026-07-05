@@ -1,4 +1,4 @@
-import { Booking, BookingSource, CalendarImport, ExpenseEntry, HourEntry, SheetSettings, SheetWarning, Task, Turnover } from './types';
+import { Booking, BookingSource, CalendarImport, ExpenseEntry, HourEntry, LedgerEntry, LedgerTransactionStatus, SheetSettings, SheetWarning, Task, Turnover } from './types';
 
 export function valAt(row: string[], idx: number, fallback = ''): string {
   return row && row[idx] !== undefined && row[idx] !== null ? String(row[idx]).trim() : fallback;
@@ -142,6 +142,7 @@ export function parseBookingRow(row: string[], idx: number): Booking {
     lastCalendarSync: valAt(row, 26),
     lastEmailSync: valAt(row, 27),
     conflictNotes: valAt(row, 28),
+    actualPayout: parseCurrency(valAt(row, 29)),
     pricePerNight,
     rowIndex: idx + 2
   };
@@ -244,6 +245,31 @@ export function parseExpenseRow(row: string[], idx: number): ExpenseEntry {
     receiptLink: valAt(row, 7),
     taxCategory: valAt(row, 8),
     notes: valAt(row, 9),
+    rowIndex: idx + 2
+  };
+}
+
+function normalizeLedgerStatus(value: string): LedgerTransactionStatus {
+  const normalized = value.toLowerCase();
+  if (normalized === 'pending') return 'pending';
+  if (normalized === 'void' || normalized === 'voided' || normalized === 'cancelled') return 'void';
+  return 'confirmed';
+}
+
+export function parseLedgerRow(row: string[], idx: number): LedgerEntry {
+  return {
+    transactionId: valAt(row, 0, `ledger-row-${idx + 2}`),
+    date: normalizeSheetDate(valAt(row, 1)),
+    account: valAt(row, 2),
+    type: valAt(row, 3),
+    description: valAt(row, 4),
+    inflow: parseCurrency(valAt(row, 5)),
+    outflow: parseCurrency(valAt(row, 6)),
+    relatedBookingId: valAt(row, 7),
+    relatedExpenseId: valAt(row, 8),
+    transferAccount: valAt(row, 9),
+    status: normalizeLedgerStatus(valAt(row, 10)),
+    notes: valAt(row, 11),
     rowIndex: idx + 2
   };
 }

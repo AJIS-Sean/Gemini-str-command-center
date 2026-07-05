@@ -8,15 +8,19 @@ import {
   parseCalendarImportRow,
   parseExpenseRow,
   parseHourRow,
+  parseLedgerRow,
+  parseCurrency,
   parseSettingsRows,
   parseTaskRow,
   parseTurnoverRow,
+  normalizeHeader,
   validateHeaders
 } from "./src/sheetParsing";
 import { Booking, SheetWarning, Turnover, TurnoverChecklistKey, TurnoverChecklistPatch } from "./src/types";
 import { calculateTurnoverStatus, TURNOVER_CHECKLIST_ITEMS } from "./src/turnoverUtils";
 import { BookingCreateInput, detectBookingEditSource, validateBookingCreateInput, validateBookingEditInput } from "./src/bookingCreation";
-import { validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput, validateHoursEditInput } from "./src/operationsLogging";
+import { validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput, validateHoursEditInput, validateLedgerCreateInput, validateLedgerEditInput } from "./src/operationsLogging";
+import { calculateActualPayoutsByBooking, normalizeBookingId } from "./src/actualPayouts";
 
 dotenv.config();
 
@@ -27,6 +31,7 @@ app.use(express.json());
 
 const SHEETS_WRITE_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 const SHEET_ID = process.env.GOOGLE_SHEET_ID || "1jPp9nHjCHOE_Xo-KHjYtoOrLsPZkBiMkdhq_ywISlg8";
+const ACTUAL_PAYOUT_HEADER = "Actual Payout";
 
 const CHECKLIST_COLUMN_MAP: Record<TurnoverChecklistKey, string> = {
   bedsReset: "H",
@@ -156,6 +161,118 @@ async function getSheetIdByTitle(sheets: SheetsClient, title: string): Promise<n
     fields: "sheets.properties(sheetId,title)"
   });
   return metadata.data.sheets?.find(sheet => sheet.properties?.title === title)?.properties?.sheetId ?? undefined;
+}
+
+async function ensureLedgerSheet(sheets: SheetsClient) {
+  const existingSheetId = await getSheetIdByTitle(sheets, "Ledger");
+  if (existingSheetId !== undefined) return;
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SHEET_ID,
+    requestBody: {
+      requests: [
+        {
+          addSheet: {
+            properties: {
+              title: "Ledger"
+            }
+          }
+        }
+      ]
+    }
+  });
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SHEET_ID,
+    range: "Ledger!A1:L1",
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [[
+        "Transaction ID",
+        "Date",
+        "Account",
+        "Type",
+        "Description",
+        "Inflow",
+        "Outflow",
+        "Related Booking ID",
+        "Related Expense ID",
+        "Transfer Account",
+        "Status",
+        "Notes"
+      ]]
+    }
+  });
+}
+
+async function ensureBookingActualPayoutHeader(sheets: SheetsClient) {
+  const headerResult = await sheets.spreadsheets.values.get({
+    spreadsheetId: SHEET_ID,
+    range: "Bookings!AD1",
+  });
+  const currentHeader = String(headerResult.data.values?.[0]?.[0] || "");
+  if (normalizeHeader(currentHeader) === normalizeHeader(ACTUAL_PAYOUT_HEADER)) return;
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SHEET_ID,
+    range: "Bookings!AD1",
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [[ACTUAL_PAYOUT_HEADER]]
+    }
+  });
+}
+
+async function syncActualPayoutsFromLedger(sheets: SheetsClient): Promise<{ updated: number }> {
+  await ensureBookingActualPayoutHeader(sheets);
+
+  const [bookingsResult, ledgerResult] = await Promise.all([
+    sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Bookings!A:AD",
+    }),
+    sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Ledger!A:L",
+    })
+  ]);
+
+  const bookingRows = bookingsResult.data.values || [];
+  const ledgerRows = ledgerResult.data.values || [];
+  const ledger = parseSheetRows(ledgerRows, parseLedgerRow);
+  const actualPayouts = calculateActualPayoutsByBooking(ledger);
+  const data: { range: string; values: string[][] }[] = [];
+
+  bookingRows.slice(1).forEach((row, index) => {
+    const bookingId = normalizeBookingId(String(row[0] || ""));
+    if (!bookingId) return;
+
+    const rowNumber = index + 2;
+    const nextValue = actualPayouts.has(bookingId)
+      ? String(Math.round((actualPayouts.get(bookingId)! + Number.EPSILON) * 100) / 100)
+      : "";
+    const currentValue = parseCurrency(String(row[29] || ""));
+    const currentComparable = currentValue === undefined
+      ? ""
+      : String(Math.round((currentValue + Number.EPSILON) * 100) / 100);
+
+    if (currentComparable !== nextValue) {
+      data.push({
+        range: `Bookings!AD${rowNumber}`,
+        values: [[nextValue]]
+      });
+    }
+  });
+
+  if (data.length > 0) {
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        valueInputOption: "USER_ENTERED",
+        data
+      }
+    });
+  }
+
+  return { updated: data.length };
 }
 
 interface TurnoverSyncSummary {
@@ -375,6 +492,7 @@ async function fetchGoogleSheetsData(tokens: any, redirectUri: string) {
     tasks: any[];
     hours: any[];
     expenses: any[];
+    ledger: any[];
     settings: any;
     warnings: SheetWarning[];
     loadedAt: string;
@@ -385,6 +503,7 @@ async function fetchGoogleSheetsData(tokens: any, redirectUri: string) {
     tasks: [],
     hours: [],
     expenses: [],
+    ledger: [],
     settings: { propertyName: "STR Command Center" },
     warnings: [],
     loadedAt: new Date().toISOString()
@@ -394,7 +513,7 @@ async function fetchGoogleSheetsData(tokens: any, redirectUri: string) {
   try {
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
-      range: "Bookings!A:U",
+      range: "Bookings!A:AD",
     });
     const rows = res.data.values;
     validateHeaders("Bookings", rows?.[0], [
@@ -511,6 +630,25 @@ async function fetchGoogleSheetsData(tokens: any, redirectUri: string) {
   try {
     const res = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
+      range: "Ledger!A:L",
+    });
+    const rows = res.data.values;
+    validateHeaders("Ledger", rows?.[0], [
+      "Transaction ID|ID", "Date", "Account", "Type", "Description", "Inflow", "Outflow", "Related Booking ID|Booking ID", "Related Expense ID|Expense ID", "Transfer Account", "Status", "Notes"
+    ], data.warnings);
+    if (rows && rows.length > 1) {
+      data.ledger = rows.slice(1).map(parseLedgerRow)
+        .filter(entry => entry.transactionId || entry.date || entry.account || entry.description || entry.inflow !== undefined || entry.outflow !== undefined);
+    }
+  } catch (err: any) {
+    console.error("Error reading Ledger from sheet:", err.message);
+    data.warnings.push({ tab: "Ledger", code: "TAB_READ_FAILED", message: err.message || "Ledger tab could not be read." });
+  }
+
+  // 8. Fetch Settings Tab
+  try {
+    const res = await sheets.spreadsheets.values.get({
+      spreadsheetId: sheetId,
       range: "Settings!A:C",
     });
     const rows = res.data.values;
@@ -585,7 +723,9 @@ app.get("/api/data", async (req, res) => {
     const redirectUri = getRedirectUri(req);
     const syncWarnings: SheetWarning[] = [];
 
-    if (hasWriteScope(tokens)) {
+    const skipTurnoverSync = req.query.skipTurnoverSync === "1";
+
+    if (hasWriteScope(tokens) && !skipTurnoverSync) {
       try {
         const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
         const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
@@ -1246,6 +1386,236 @@ app.delete("/api/expenses/:id", async (req, res) => {
     }
     if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
       return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable expense deletes.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.post("/api/ledger", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable ledger transactions.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    await ensureLedgerSheet(sheets);
+
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Ledger!A:L",
+    });
+    const rows = rowsResult.data.values || [];
+    validateHeaders("Ledger", rows?.[0], [
+      "Transaction ID|ID", "Date", "Account", "Type", "Description", "Inflow", "Outflow", "Related Booking ID|Booking ID", "Related Expense ID|Expense ID", "Transfer Account", "Status", "Notes"
+    ], [], true);
+
+    const validation = validateLedgerCreateInput(req.body, rows.slice(1).map(row => String(row[0] || "").trim()).filter(Boolean));
+    if (!validation.ok || !validation.row) {
+      return res.status(400).json({
+        success: false,
+        code: "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    const appendResult = await sheets.spreadsheets.values.append({
+      spreadsheetId: SHEET_ID,
+      range: "Ledger!A:L",
+      valueInputOption: "USER_ENTERED",
+      insertDataOption: "INSERT_ROWS",
+      requestBody: {
+        values: [validation.row]
+      }
+    });
+    const actualPayoutSync = await syncActualPayoutsFromLedger(sheets);
+
+    res.json({
+      success: true,
+      transactionId: validation.transactionId,
+      appendedRange: appendResult.data.updates?.updatedRange || null,
+      actualPayoutSync
+    });
+  } catch (error: any) {
+    console.error("Ledger append failed:", error);
+    const message = error.message || "Could not append the ledger transaction.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable ledger transactions.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.patch("/api/ledger/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable ledger edits.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Ledger!A:L",
+    });
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "LEDGER_NOT_FOUND", "The ledger transaction row could not be found in the Ledger tab.");
+    }
+
+    const validation = validateLedgerEditInput(req.body);
+    if (!validation.ok || !validation.valuesBL) {
+      return res.status(400).json({
+        success: false,
+        code: "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    const rowNumber = rowIndex + 1;
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        valueInputOption: "USER_ENTERED",
+        data: [
+          {
+            range: `Ledger!B${rowNumber}:L${rowNumber}`,
+            values: [validation.valuesBL]
+          }
+        ]
+      }
+    });
+    const actualPayoutSync = await syncActualPayoutsFromLedger(sheets);
+
+    res.json({
+      success: true,
+      updated: true,
+      transactionId: rows[rowIndex][0],
+      updatedRanges: [`Ledger!B${rowNumber}:L${rowNumber}`],
+      actualPayoutSync
+    });
+  } catch (error: any) {
+    console.error("Ledger edit failed:", error);
+    const message = error.message || "Could not update the ledger transaction.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable ledger edits.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.delete("/api/ledger/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable ledger deletes.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const [rowsResult, ledgerSheetId] = await Promise.all([
+      sheets.spreadsheets.values.get({
+        spreadsheetId: SHEET_ID,
+        range: "Ledger!A:L",
+      }),
+      getSheetIdByTitle(sheets, "Ledger")
+    ]);
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "LEDGER_NOT_FOUND", "The ledger transaction row could not be found in the Ledger tab.");
+    }
+    if (ledgerSheetId === undefined) {
+      return jsonError(res, 500, "SHEET_NOT_FOUND", "The Ledger tab could not be found.");
+    }
+
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        requests: [
+          {
+            deleteDimension: {
+              range: {
+                sheetId: ledgerSheetId,
+                dimension: "ROWS",
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1
+              }
+            }
+          }
+        ]
+      }
+    });
+    const actualPayoutSync = await syncActualPayoutsFromLedger(sheets);
+
+    res.json({
+      success: true,
+      deleted: true,
+      transactionId: rows[rowIndex][0],
+      actualPayoutSync
+    });
+  } catch (error: any) {
+    console.error("Ledger delete failed:", error);
+    const message = error.message || "Could not delete the ledger transaction.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable ledger deletes.");
     }
     return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
   }

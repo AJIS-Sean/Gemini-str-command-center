@@ -22,7 +22,22 @@ export interface ExpenseCreateInput {
   notes?: string;
 }
 
+export interface LedgerCreateInput {
+  date: string;
+  account: string;
+  type: string;
+  description: string;
+  inflow?: number | string;
+  outflow?: number | string;
+  relatedBookingId?: string;
+  relatedExpenseId?: string;
+  transferAccount?: string;
+  status?: string;
+  notes?: string;
+}
+
 export type ExpenseEditInput = ExpenseCreateInput;
+export type LedgerEditInput = LedgerCreateInput;
 
 export interface RowValidationResult {
   ok: boolean;
@@ -30,6 +45,7 @@ export interface RowValidationResult {
   row?: string[];
   entryId?: string;
   expenseId?: string;
+  transactionId?: string;
 }
 
 export interface ExpenseEditValidationResult {
@@ -37,6 +53,12 @@ export interface ExpenseEditValidationResult {
   errors: string[];
   valuesBH?: string[];
   notes?: string;
+}
+
+export interface LedgerEditValidationResult {
+  ok: boolean;
+  errors: string[];
+  valuesBL?: string[];
 }
 
 export const HOUR_CATEGORIES = [
@@ -76,6 +98,28 @@ export const PAYMENT_METHODS = [
   'Other'
 ];
 
+export const LEDGER_ACCOUNTS = [
+  'CapitalOne Operating Checking',
+  'RBFCU Operating Checking',
+  'Business Credit Card'
+];
+
+export const LEDGER_TRANSACTION_TYPES = [
+  'Opening Balance',
+  'Booking Payout',
+  'Expense Payment',
+  'Credit Card Charge',
+  'Credit Card Payment',
+  'Transfer',
+  'Adjustment'
+];
+
+export const LEDGER_STATUSES = [
+  'confirmed',
+  'pending',
+  'void'
+];
+
 function cleanText(value: unknown): string {
   return String(value ?? '').trim();
 }
@@ -98,6 +142,17 @@ function parsePositiveNumber(value: unknown, fieldLabel: string, errors: string[
   return String(parsed);
 }
 
+function parseOptionalNonNegativeNumber(value: unknown, fieldLabel: string, errors: string[]): string {
+  const text = cleanText(value).replace(/[$,]/g, '');
+  if (!text) return '';
+  const parsed = Number(text);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    errors.push(`${fieldLabel} must be zero or greater.`);
+    return '';
+  }
+  return String(parsed);
+}
+
 function generateEntryId(existingIds: Iterable<string>, prefix: string, date = new Date()): string {
   const datePart = toDateString(date).replace(/-/g, '');
   const taken = new Set(Array.from(existingIds).map(id => id.trim().toUpperCase()));
@@ -114,6 +169,10 @@ export function generateHourEntryId(existingIds: Iterable<string>, date = new Da
 
 export function generateExpenseId(existingIds: Iterable<string>, date = new Date()) {
   return generateEntryId(existingIds, 'EXP', date);
+}
+
+export function generateLedgerTransactionId(existingIds: Iterable<string>, date = new Date()) {
+  return generateEntryId(existingIds, 'LED', date);
 }
 
 export function validateHoursCreateInput(input: Partial<HoursCreateInput>, existingIds: Iterable<string>): RowValidationResult {
@@ -253,3 +312,95 @@ export function validateHoursEditInput(input: Partial<HoursEditInput>): HoursEdi
   };
 }
 
+function validateLedgerValues(input: Partial<LedgerCreateInput>, errors: string[]) {
+  const date = cleanText(input.date);
+  const account = cleanText(input.account);
+  const type = cleanText(input.type);
+  const description = cleanText(input.description);
+  const inflow = parseOptionalNonNegativeNumber(input.inflow, 'Inflow', errors);
+  const outflow = parseOptionalNonNegativeNumber(input.outflow, 'Outflow', errors);
+  const transferAccount = cleanText(input.transferAccount);
+  const status = cleanText(input.status) || 'confirmed';
+
+  if (!date) errors.push('Date is required.');
+  if (date && !isIsoDate(date)) errors.push('Date must use YYYY-MM-DD.');
+  if (!LEDGER_ACCOUNTS.includes(account)) errors.push('Account must be CapitalOne Operating Checking, RBFCU Operating Checking, or Business Credit Card.');
+  if (!LEDGER_TRANSACTION_TYPES.includes(type)) errors.push('Transaction type is not supported.');
+  if (!description) errors.push('Description is required.');
+  if (!LEDGER_STATUSES.includes(status)) errors.push('Status must be confirmed, pending, or void.');
+
+  const inflowNumber = inflow ? Number(inflow) : 0;
+  const outflowNumber = outflow ? Number(outflow) : 0;
+  if (inflowNumber <= 0 && outflowNumber <= 0) errors.push('Enter an inflow or outflow amount.');
+  if (inflowNumber > 0 && outflowNumber > 0) errors.push('Use either inflow or outflow, not both.');
+  if ((type === 'Credit Card Payment' || type === 'Transfer') && transferAccount && !LEDGER_ACCOUNTS.includes(transferAccount)) {
+    errors.push('Transfer account must be CapitalOne Operating Checking, RBFCU Operating Checking, or Business Credit Card.');
+  }
+
+  return {
+    date,
+    account,
+    type,
+    description,
+    inflow,
+    outflow,
+    relatedBookingId: cleanText(input.relatedBookingId),
+    relatedExpenseId: cleanText(input.relatedExpenseId),
+    transferAccount,
+    status,
+    notes: cleanText(input.notes)
+  };
+}
+
+export function validateLedgerCreateInput(input: Partial<LedgerCreateInput>, existingIds: Iterable<string>): RowValidationResult {
+  const errors: string[] = [];
+  const values = validateLedgerValues(input, errors);
+  const transactionId = generateLedgerTransactionId(existingIds);
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  return {
+    ok: true,
+    errors: [],
+    transactionId,
+    row: [
+      transactionId,
+      values.date,
+      values.account,
+      values.type,
+      values.description,
+      values.inflow,
+      values.outflow,
+      values.relatedBookingId,
+      values.relatedExpenseId,
+      values.transferAccount,
+      values.status,
+      values.notes
+    ]
+  };
+}
+
+export function validateLedgerEditInput(input: Partial<LedgerEditInput>): LedgerEditValidationResult {
+  const errors: string[] = [];
+  const values = validateLedgerValues(input, errors);
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  return {
+    ok: true,
+    errors: [],
+    valuesBL: [
+      values.date,
+      values.account,
+      values.type,
+      values.description,
+      values.inflow,
+      values.outflow,
+      values.relatedBookingId,
+      values.relatedExpenseId,
+      values.transferAccount,
+      values.status,
+      values.notes
+    ]
+  };
+}
