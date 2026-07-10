@@ -19,7 +19,7 @@ import {
 import { Booking, SheetWarning, Turnover, TurnoverChecklistKey, TurnoverChecklistPatch } from "./src/types";
 import { calculateTurnoverStatus, TURNOVER_CHECKLIST_ITEMS } from "./src/turnoverUtils";
 import { BookingCreateInput, detectBookingEditSource, validateBookingCreateInput, validateBookingEditInput } from "./src/bookingCreation";
-import { validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput, validateHoursEditInput, validateLedgerCreateInput, validateLedgerEditInput } from "./src/operationsLogging";
+import { validateExpenseCreateInput, validateExpenseEditInput, validateHoursCreateInput, validateHoursEditInput, validateLedgerCreateInput, validateLedgerEditInput, validateTaskCreateInput, validateTaskEditInput } from "./src/operationsLogging";
 import { calculateActualPayoutsByBooking, normalizeBookingId } from "./src/actualPayouts";
 
 dotenv.config();
@@ -1386,6 +1386,228 @@ app.delete("/api/expenses/:id", async (req, res) => {
     }
     if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
       return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable expense deletes.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.post("/api/tasks", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable task logging.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Tasks!A:M",
+    });
+    const rows = rowsResult.data.values || [];
+    validateHeaders("Tasks", rows?.[0], [
+      "Task ID", "Created Date|Created", "Priority", "Status", "Owner", "Due Date|Due", "Description"
+    ], [], true);
+
+    const validation = validateTaskCreateInput(req.body, rows.slice(1).map(row => String(row[0] || "").trim()).filter(Boolean));
+    if (!validation.ok || !validation.row) {
+      return res.status(400).json({
+        success: false,
+        code: "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    const appendResult = await sheets.spreadsheets.values.append({
+      spreadsheetId: SHEET_ID,
+      range: "Tasks!A:M",
+      valueInputOption: "USER_ENTERED",
+      insertDataOption: "INSERT_ROWS",
+      requestBody: {
+        values: [validation.row]
+      }
+    });
+
+    res.json({
+      success: true,
+      taskId: validation.taskId,
+      appendedRange: appendResult.data.updates?.updatedRange || null
+    });
+  } catch (error: any) {
+    console.error("Task append failed:", error);
+    const message = error.message || "Could not append the task entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable task logging.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.patch("/api/tasks/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable task edits.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const rowsResult = await sheets.spreadsheets.values.get({
+      spreadsheetId: SHEET_ID,
+      range: "Tasks!A:M",
+    });
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "TASK_NOT_FOUND", "The task row could not be found in the Tasks tab.");
+    }
+
+    const validation = validateTaskEditInput(req.body);
+    if (!validation.ok || !validation.valuesBJ) {
+      return res.status(400).json({
+        success: false,
+        code: "VALIDATION_ERROR",
+        error: validation.errors.join(" "),
+        errors: validation.errors
+      });
+    }
+
+    const rowNumber = rowIndex + 1;
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        valueInputOption: "USER_ENTERED",
+        data: [
+          {
+            range: `Tasks!B${rowNumber}:M${rowNumber}`,
+            values: [validation.valuesBJ]
+          }
+        ]
+      }
+    });
+
+    res.json({
+      success: true,
+      updated: true,
+      taskId: rows[rowIndex][0],
+      updatedRanges: [`Tasks!B${rowNumber}:M${rowNumber}`]
+    });
+  } catch (error: any) {
+    console.error("Task edit failed:", error);
+    const message = error.message || "Could not update the task entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable task edits.");
+    }
+    return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
+  }
+});
+
+app.delete("/api/tasks/:id", async (req, res) => {
+  try {
+    const tokenCookie = getCookie(req, "google_oauth_tokens");
+    if (!tokenCookie) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please sign in with Google.");
+    }
+
+    const tokens = JSON.parse(tokenCookie);
+    if (!hasWriteScope(tokens)) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable task deletes.");
+    }
+
+    const client_id = process.env.GOOGLE_OAUTH_CLIENT_ID;
+    const client_secret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
+    if (!client_id || !client_secret) {
+      return jsonError(res, 500, "SHEETS_UPDATE_FAILED", "Google OAuth credentials are missing.");
+    }
+
+    const oauth2Client = new google.auth.OAuth2(client_id, client_secret, getRedirectUri(req));
+    oauth2Client.setCredentials(tokens);
+    const sheets = google.sheets({ version: "v4", auth: oauth2Client });
+
+    const [rowsResult, tasksSheetId] = await Promise.all([
+      sheets.spreadsheets.values.get({
+        spreadsheetId: SHEET_ID,
+        range: "Tasks!A:M",
+      }),
+      getSheetIdByTitle(sheets, "Tasks")
+    ]);
+    const rows = rowsResult.data.values || [];
+    const targetId = String(req.params.id || "").trim().toUpperCase();
+    const rowIndex = rows.findIndex((row, index) => index > 0 && String(row[0] || "").trim().toUpperCase() === targetId);
+
+    if (rowIndex < 0) {
+      return jsonError(res, 404, "TASK_NOT_FOUND", "The task row could not be found in the Tasks tab.");
+    }
+    if (tasksSheetId === undefined) {
+      return jsonError(res, 500, "SHEET_NOT_FOUND", "The Tasks tab could not be found.");
+    }
+
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: SHEET_ID,
+      requestBody: {
+        requests: [
+          {
+            deleteDimension: {
+              range: {
+                sheetId: tasksSheetId,
+                dimension: "ROWS",
+                startIndex: rowIndex,
+                endIndex: rowIndex + 1
+              }
+            }
+          }
+        ]
+      }
+    });
+
+    res.json({
+      success: true,
+      deleted: true,
+      taskId: rows[rowIndex][0]
+    });
+  } catch (error: any) {
+    console.error("Task delete failed:", error);
+    const message = error.message || "Could not delete the task entry.";
+    if (error.status === 401 || error.code === 401) {
+      return jsonError(res, 401, "AUTH_REQUIRED", "Google Sheets authentication required. Please reconnect Google Sheets.");
+    }
+    if (error.status === 403 || error.code === 403 || message.toLowerCase().includes("insufficient")) {
+      return jsonError(res, 403, "WRITE_SCOPE_REQUIRED", "Reconnect Google Sheets to enable task deletes.");
     }
     return jsonError(res, 500, "SHEETS_UPDATE_FAILED", message);
   }

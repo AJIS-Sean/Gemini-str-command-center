@@ -13,7 +13,7 @@ import HoursPage from './components/HoursPage';
 import ExpensesPage from './components/ExpensesPage';
 import ReportsPage from './components/ReportsPage';
 import CashflowPage from './components/CashflowPage';
-import { AlertTriangle, Clock, Database, ListTodo, Loader2, Receipt, RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Clock, Database, ListTodo, Loader2, Receipt, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import { formatCurrency, isRevenueEligibleBooking } from './bookingMetrics';
 import { nightsBetween } from './dateUtils';
 import { matchesBookingControls } from './bookingFilters';
@@ -57,7 +57,7 @@ function WorkspacePanel({ tasks }: { tasks: Task[] }) {
 
   return (
     <div className="absolute inset-0 p-6 overflow-y-auto bg-[#fafafa]">
-      <div className="max-w-4xl mx-auto bg-white border border-[#eef0f8] rounded-xl shadow-xs overflow-hidden">
+      <div className="w-full mx-auto bg-white border border-[#eef0f8] rounded-xl shadow-xs overflow-hidden">
         <div className="bg-[#1a1d2e] text-white px-6 py-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#4263eb] flex items-center justify-center shrink-0">
@@ -106,6 +106,8 @@ export default function App() {
   const [activeRoute, setActiveRoute] = useState<AppRoute>(() => routeFromPathname(window.location.pathname));
   const [activeTab, setActiveTab] = useState<ChannelFilter>('all');
   const [viewFormat, setViewFormat] = useState<'calendar' | 'list'>('calendar');
+  const [resSortField, setResSortField] = useState<keyof Booking | 'nights'>('start');
+  const [resSortAscending, setResSortAscending] = useState<boolean>(false);
   
   // Modals state
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -501,8 +503,166 @@ export default function App() {
     window.setTimeout(() => setAppMessage(null), 4000);
   };
 
+  const handleCreateTask = async (payload: any) => {
+    if (!usingLiveData || !hasWriteScope) {
+      const newId = `MOCK-TASK-${Date.now()}`;
+      const newTask: Task = {
+        taskId: newId,
+        createdDate: payload.createdDate,
+        dueDate: payload.dueDate,
+        priority: payload.priority || 'Medium',
+        status: payload.status || 'Open',
+        owner: payload.owner || 'Sean',
+        description: payload.description,
+        notes: payload.notes || '',
+        category: payload.category || 'Maintenance',
+        relatedBookingId: payload.relatedBookingId || '',
+        relatedTurnoverId: payload.relatedTurnoverId || '',
+        blocksGuestReadiness: payload.blocksGuestReadiness === true,
+        completedDate: payload.completedDate || ''
+      };
+      setTasks(prev => [...prev, newTask]);
+      setAppMessage({ type: 'success', text: `Local Task saved.` });
+      window.setTimeout(() => setAppMessage(null), 4000);
+      return;
+    }
+    const response = await fetch('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; taskId?: string } | null;
+    if (!response.ok || !result?.success) {
+      const newId = `MOCK-TASK-${Date.now()}`;
+      const newTask: Task = {
+        taskId: newId,
+        createdDate: payload.createdDate,
+        dueDate: payload.dueDate,
+        priority: payload.priority || 'Medium',
+        status: payload.status || 'Open',
+        owner: payload.owner || 'Sean',
+        description: payload.description,
+        notes: payload.notes || '',
+        category: payload.category || 'Maintenance',
+        relatedBookingId: payload.relatedBookingId || '',
+        relatedTurnoverId: payload.relatedTurnoverId || '',
+        blocksGuestReadiness: payload.blocksGuestReadiness === true,
+        completedDate: payload.completedDate || ''
+      };
+      setTasks(prev => [...prev, newTask]);
+      setAppMessage({ type: 'success', text: `Task saved (local fallback).` });
+      window.setTimeout(() => setAppMessage(null), 4000);
+      return;
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Task saved${result.taskId ? `: ${result.taskId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleUpdateTask = async (taskId: string, payload: any) => {
+    if (!usingLiveData || !hasWriteScope) {
+      setTasks(prev => prev.map(t => t.taskId === taskId ? { ...t, ...payload } : t));
+      setAppMessage({ type: 'success', text: `Local Task updated.` });
+      window.setTimeout(() => setAppMessage(null), 4000);
+      return;
+    }
+    const response = await fetch(`/api/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; taskId?: string } | null;
+    if (!response.ok || !result?.success) {
+      setTasks(prev => prev.map(t => t.taskId === taskId ? { ...t, ...payload } : t));
+      setAppMessage({ type: 'success', text: `Task updated (local fallback).` });
+      window.setTimeout(() => setAppMessage(null), 4000);
+      return;
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Task updated${result.taskId ? `: ${result.taskId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
+  const handleDeleteTask = async (taskId: string) => {
+    if (!usingLiveData || !hasWriteScope) {
+      setTasks(prev => prev.filter(t => t.taskId !== taskId));
+      setAppMessage({ type: 'success', text: `Local Task deleted.` });
+      window.setTimeout(() => setAppMessage(null), 4000);
+      return;
+    }
+    const response = await fetch(`/api/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'DELETE'
+    });
+    const result = await response.json().catch(() => null) as { success?: boolean; error?: string; code?: string; taskId?: string } | null;
+    if (!response.ok || !result?.success) {
+      setTasks(prev => prev.filter(t => t.taskId !== taskId));
+      setAppMessage({ type: 'success', text: `Task deleted (local fallback).` });
+      window.setTimeout(() => setAppMessage(null), 4000);
+      return;
+    }
+    await loadSheetsData();
+    setAppMessage({ type: 'success', text: `Task deleted${result.taskId ? `: ${result.taskId}` : ''}.` });
+    window.setTimeout(() => setAppMessage(null), 4000);
+  };
+
   // Filter lists for the List text tab view fallback
   const filteredListBookings = bookings.filter((b) => matchesBookingControls(b, activeTab, searchQuery));
+
+  const sortedListBookings = React.useMemo(() => {
+    return [...filteredListBookings].sort((a, b) => {
+      let valA: any;
+      let valB: any;
+
+      if (resSortField === 'nights') {
+        valA = a.nights || nightsBetween(a.start, a.end);
+        valB = b.nights || nightsBetween(b.start, b.end);
+      } else {
+        valA = a[resSortField];
+        valB = b[resSortField];
+      }
+
+      // Handle nulls/undefineds
+      if (valA === undefined || valA === null) valA = '';
+      if (valB === undefined || valB === null) valB = '';
+
+      if (typeof valA === 'string' && typeof valB === 'string') {
+        return resSortAscending
+          ? valA.localeCompare(valB)
+          : valB.localeCompare(valA);
+      }
+
+      if (valA < valB) return resSortAscending ? -1 : 1;
+      if (valA > valB) return resSortAscending ? 1 : -1;
+      return 0;
+    });
+  }, [filteredListBookings, resSortField, resSortAscending]);
+
+  const renderResSortHeader = (label: string, field: keyof Booking | 'nights', className = "") => {
+    const isActive = resSortField === field;
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          if (resSortField === field) {
+            setResSortAscending(!resSortAscending);
+          } else {
+            setResSortField(field);
+            setResSortAscending(true);
+          }
+        }}
+        className={`inline-flex items-center gap-1 hover:text-[#4263eb] transition-colors focus:outline-none cursor-pointer uppercase font-bold text-left ${className}`}
+      >
+        <span>{label}</span>
+        <span className="shrink-0 text-gray-400">
+          {isActive ? (
+            resSortAscending ? <ArrowUp className="w-3 h-3 text-[#4263eb]" /> : <ArrowDown className="w-3 h-3 text-[#4263eb]" />
+          ) : (
+            <ArrowUpDown className="w-3 h-3 text-gray-300 opacity-40 hover:opacity-100" />
+          )}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div className="flex flex-col h-[100dvh] overflow-hidden bg-white text-[#1a1a2e] font-sans">
@@ -563,7 +723,7 @@ export default function App() {
       )}
 
       {/* ZONE 2: High fidelity stay banners and checklists */}
-      {activeRoute !== 'reports' && activeRoute !== 'cashflow' && (
+      {activeRoute !== 'reports' && activeRoute !== 'cashflow' && activeRoute !== 'expenses' && activeRoute !== 'hours' && (
         <StatusBanner
           bookings={bookings}
           todayDate={todayDate}
@@ -653,6 +813,11 @@ export default function App() {
           <CalendarGrid 
             bookings={bookings}
             turnovers={turnovers}
+            tasks={tasks}
+            canWriteTasks={true}
+            onSaveTask={handleCreateTask}
+            onUpdateTask={handleUpdateTask}
+            onDeleteTask={handleDeleteTask}
             searchQuery={searchQuery}
             activeTab={activeTab}
             todayDate={todayDate}
@@ -663,7 +828,7 @@ export default function App() {
         ) : (
           /* Clean fully functional alternate List View table with live status actions */
           <div className="absolute inset-0 p-2 sm:p-6 overflow-y-auto overflow-x-hidden str-scroller bg-[#fafafa]">
-            <div className="max-w-4xl mx-auto bg-white rounded-xl shadow-xs border border-[#eef0f8] overflow-hidden">
+            <div className="w-full bg-white rounded-xl shadow-xs border border-[#eef0f8] overflow-hidden">
               <div className="bg-[#1a1d2e] px-3 py-3 sm:px-6 sm:py-4 flex justify-between items-center gap-3 text-white">
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold uppercase tracking-wider">Reservation List</h3>
@@ -683,7 +848,7 @@ export default function App() {
               ) : (
                 <>
                   <div className="md:hidden divide-y divide-[#eef0f8]">
-                    {filteredListBookings.map((bk) => {
+                    {sortedListBookings.map((bk) => {
                       const nightsCount = bk.nights || nightsBetween(bk.start, bk.end);
                       const showEstimatedPayout = isRevenueEligibleBooking(bk) && bk.estPayout !== undefined;
                       const partyLabel = bk.source !== 'blocked'
@@ -739,17 +904,17 @@ export default function App() {
                   <table className="w-full min-w-[860px] text-left border-collapse">
                     <thead>
                       <tr className="bg-[#f8f9ff] text-[#9aa0c8] uppercase font-bold border-b border-[#eef0f8]">
-                        <th className="p-4 py-3">Guest / Action</th>
-                        <th className="p-4 py-3">Channel</th>
-                        <th className="p-4 py-3">Dates</th>
-                        <th className="p-4 py-3">Nights</th>
-                        <th className="p-4 py-3 text-center">Party Class</th>
-                        <th className="p-4 py-3 text-right">Est. Payout</th>
-                        <th className="p-4 py-3 text-right">Operations</th>
+                        <th className="p-4 py-3">{renderResSortHeader('Guest / Action', 'guest')}</th>
+                        <th className="p-4 py-3">{renderResSortHeader('Channel', 'source')}</th>
+                        <th className="p-4 py-3">{renderResSortHeader('Dates', 'start')}</th>
+                        <th className="p-4 py-3">{renderResSortHeader('Nights', 'nights')}</th>
+                        <th className="p-4 py-3 text-center">{renderResSortHeader('Party Class', 'guests', 'justify-center w-full')}</th>
+                        <th className="p-4 py-3 text-right">{renderResSortHeader('Est. Payout', 'estPayout', 'justify-end w-full')}</th>
+                        <th className="p-4 py-3 text-right pr-6">Operations</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#eef0f8] text-[#1a1a2e] font-medium">
-                      {filteredListBookings.map((bk) => {
+                      {sortedListBookings.map((bk) => {
                         const nightsCount = bk.nights || nightsBetween(bk.start, bk.end);
                         const showEstimatedPayout = isRevenueEligibleBooking(bk) && bk.estPayout !== undefined;
                         return (
@@ -832,10 +997,12 @@ export default function App() {
       </div>
 
       {/* ZONE 6: Base footer occupancy rates percentages tracker and color legends */}
-      <Footer 
-        bookings={bookings}
-        todayDate={todayDate}
-      />
+      {activeRoute === 'calendar' && (
+        <Footer 
+          bookings={bookings}
+          todayDate={todayDate}
+        />
+      )}
 
       {selectedBooking && (
         <BookingDetailsModal

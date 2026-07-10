@@ -4,6 +4,17 @@
 
 These notes summarize the completed work through the current STR Command Center baseline so a new session can continue without relying on prior chat context.
 
+### v0.8.4 - Reports Dynamic Period Selectors, Page Width Expansion, and Task Deletion Flow
+
+This update introduces high-impact layout expansion, more precise and contextual date filter capabilities in the Reports engine, and a cleaner task-deletion workflow on the Calendar.
+
+Key outcomes:
+
+* **Reports Dynamic Period Selector**: Rewrote the period filters in the Reports dashboard. The selection dropdown now adapts dynamically to the active `Period Type` tab. When MTD is selected, it displays a dropdown of available months. When QTD is selected, it displays a dropdown of available quarters (e.g. Q1 2026). When YTD is selected, it displays a dropdown of available years.
+* **Contextual Prior Period Label**: Added a dynamic calculation for the prior-period comparison column header. Instead of a generic "Prior Period" label, it now evaluates the selected period and displays exact names, such as "January 2026" (for MTD), "Q4 2025" (for QTD), or "2025" (for YTD).
+* **Page Width Expansion**: Replaced maximum width constraints (`max-w-7xl` and `max-w-4xl`) with responsive edge-to-edge full width (`w-full`) across all core pages—including Reports, Cashflow, Hours, Expenses, and the main App container. This ensures dense operational tables utilize the entire desktop viewport.
+* **Streamlined Task Deletion**: Simplified the calendar maintenance task delete interaction by refactoring the multi-click inline confirm UI to a native, direct browser confirmation prompt (`window.confirm`). This prevents cluttered states inside the edit task dialog and provides instant actionability.
+
 ### Post-v0.8.3 - Financial Reports + Cashflow Ledger
 
 This update adds the first real financial reporting layer and a lightweight cashflow ledger for operating account tracking.
@@ -378,13 +389,13 @@ The app remains desktop-first and operationally focused, with no unrelated write
 
 ## Current Version
 
-**v0.8.3 - Mobile Calendar Optimization**
+**v0.8.4 - Reports Refinements & Full-Width Layouts**
 
 ## Current State
 
 The app is now an STR Command Center connected to the Google Sheet through Google OAuth, with controlled write workflows for Direct booking creation, guarded booking edits, append-only Hours logging, expense add/edit/delete support, app-managed turnover sync, and linked turnover checklist rows. Calendar and List views include mobile-optimized layouts that avoid sideways scrolling.
 
-The current app should be treated as the v0.8.3 baseline. Task data, calendar imports, formula/system booking columns, Booking IDs, derived turnover bars, existing Hours rows, and the derived Expense Tax Category column remain protected from broad writes.
+The current app should be treated as the v0.8.4 baseline. Task data, calendar imports, formula/system booking columns, Booking IDs, derived turnover bars, existing Hours rows, and the derived Expense Tax Category column remain protected from broad writes.
 
 ## Current Capabilities
 
@@ -664,15 +675,17 @@ Use this prompt to continue in a new chat:
 ```text
 We are continuing work on my STR Command Center app.
 
-Current version is v0.8.2 - Expense Edit/Delete.
+Current version is v0.8.4 - Reports Refinements & Full-Width Layouts.
 
 The app is a desktop-first STR calendar connected to Google Sheets through Google OAuth. It renders live bookings, uses Est. Payout for booking chips and monthly payout totals, keeps occupancy checkout-exclusive, and creates visual-only derived turnover bars after bookings. Direct/Manual guest bookings can be created through an append-only `Bookings!A:U` workflow. Booking IDs are locked after creation. Direct bookings can be edited only in allowed input columns `B:U`, and Airbnb/VRBO bookings can be edited only in allowed input columns `C:U`. Booking create/edit flows never write formula/system columns `V:AC`. Linked turnover records are generated automatically from eligible Bookings rows using TURN-{Booking ID}. Linked turnover checklists can be updated back to the Turnovers tab only. Hours and Expenses pages read their Sheet tabs. Hours are append-only. Expenses support add/edit/delete while leaving the derived Tax Category column untouched.
 
 The current baseline includes automatic turnover sync, editable readiness from the turnover modal and top status banner, Final Ready Confirmed as a 100% shortcut, 10-segment readiness progress in the banner, gray turnover bars with green/yellow readiness indicators, Central Time property status logic, and clamped hover summaries that should stay above month banners and screen edges.
 
+The Reports dashboard has dynamic selectors for Month/Quarter/Year depending on the period selection (MTD/QTD/YTD) and displays precise prior period labels. The main viewports (Reports, Cashflow, Hours, Expenses, and general layouts) use w-full edge-to-edge widths. Calendar task deletion is streamlined via a direct confirmation alert dialog.
+
 The visual baseline should be preserved: dark navy header, Sheets Live badge, compact KPI banner, calendar-first layout, channel filters, centered modals, booking bars with payout chips, and gray turnover bars.
 
-Next milestone should build from this v0.8.2 baseline after offline production workflow testing.
+Next milestone should build from this v0.8.4 baseline after offline production workflow testing.
 
 Please preserve the current visual baseline and keep booking delete, owner/maintenance block creation, task writes, and Hours edit/delete workflows out of scope unless explicitly requested. Booking writes are limited to Direct booking creation, safe input-field edits, and protected precise cell updates. Hours writes are append-only. Expense writes are limited to add/edit/delete on the Expenses tab, with Tax Category left to spreadsheet formulas.
 ```

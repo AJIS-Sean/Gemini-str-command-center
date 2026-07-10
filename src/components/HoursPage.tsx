@@ -285,7 +285,7 @@ export default function HoursPage({
 
   return (
     <div className="absolute inset-0 p-3 sm:p-5 overflow-y-auto bg-[#fafafa]">
-      <div className="max-w-7xl mx-auto flex flex-col gap-4">
+      <div className="w-full mx-auto flex flex-col gap-4">
         <div className="bg-[#1a1d2e] text-white px-4 sm:px-5 py-4 rounded-xl border border-[#252a48] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#4263eb] flex items-center justify-center shrink-0">

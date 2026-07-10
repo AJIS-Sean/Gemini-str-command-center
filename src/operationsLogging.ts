@@ -404,3 +404,107 @@ export function validateLedgerEditInput(input: Partial<LedgerEditInput>): Ledger
     ]
   };
 }
+
+export interface TaskCreateInput {
+  createdDate?: string;
+  priority?: string;
+  status?: string;
+  owner?: string;
+  dueDate: string;
+  category?: string;
+  relatedBookingId?: string;
+  relatedTurnoverId?: string;
+  description: string;
+  blocksGuestReadiness?: boolean | string;
+  notes?: string;
+}
+
+export type TaskEditInput = TaskCreateInput;
+
+export function generateTaskId(existingIds: Iterable<string>, date = new Date()) {
+  return generateEntryId(existingIds, 'TSK', date);
+}
+
+export function validateTaskCreateInput(input: Partial<TaskCreateInput>, existingIds: Iterable<string>): RowValidationResult & { taskId?: string } {
+  const errors: string[] = [];
+  const createdDate = cleanText(input.createdDate) || toDateString(new Date());
+  const priority = cleanText(input.priority) || 'Medium';
+  const status = cleanText(input.status) || 'Open';
+  const owner = cleanText(input.owner) || 'Sean';
+  const dueDate = cleanText(input.dueDate);
+  const category = cleanText(input.category) || 'Maintenance';
+  const description = cleanText(input.description);
+  const blocksGuestReadiness = input.blocksGuestReadiness === true || cleanText(input.blocksGuestReadiness).toUpperCase() === 'TRUE';
+  const taskId = generateTaskId(existingIds);
+
+  if (!dueDate) errors.push('Due date is required.');
+  if (dueDate && !isIsoDate(dueDate)) errors.push('Due date must use YYYY-MM-DD.');
+  if (!description) errors.push('Description is required.');
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  return {
+    ok: true,
+    errors: [],
+    taskId,
+    row: [
+      taskId,
+      createdDate,
+      priority,
+      status,
+      owner,
+      dueDate,
+      category,
+      cleanText(input.relatedBookingId),
+      cleanText(input.relatedTurnoverId),
+      description,
+      blocksGuestReadiness ? 'TRUE' : 'FALSE',
+      status === 'Completed' ? toDateString(new Date()) : '',
+      cleanText(input.notes)
+    ]
+  };
+}
+
+export interface TaskEditValidationResult {
+  ok: boolean;
+  errors: string[];
+  valuesBJ?: string[];
+}
+
+export function validateTaskEditInput(input: Partial<TaskEditInput>): TaskEditValidationResult {
+  const errors: string[] = [];
+  const createdDate = cleanText(input.createdDate);
+  const priority = cleanText(input.priority) || 'Medium';
+  const status = cleanText(input.status) || 'Open';
+  const owner = cleanText(input.owner) || 'Sean';
+  const dueDate = cleanText(input.dueDate);
+  const category = cleanText(input.category) || 'Maintenance';
+  const description = cleanText(input.description);
+  const blocksGuestReadiness = input.blocksGuestReadiness === true || cleanText(input.blocksGuestReadiness).toUpperCase() === 'TRUE';
+
+  if (!dueDate) errors.push('Due date is required.');
+  if (dueDate && !isIsoDate(dueDate)) errors.push('Due date must use YYYY-MM-DD.');
+  if (!description) errors.push('Description is required.');
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  return {
+    ok: true,
+    errors: [],
+    valuesBJ: [
+      createdDate,
+      priority,
+      status,
+      owner,
+      dueDate,
+      category,
+      cleanText(input.relatedBookingId),
+      cleanText(input.relatedTurnoverId),
+      description,
+      blocksGuestReadiness ? 'TRUE' : 'FALSE',
+      status === 'Completed' ? toDateString(new Date()) : '',
+      cleanText(input.notes)
+    ]
+  };
+}
+

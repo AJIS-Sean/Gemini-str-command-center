@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Settings, Home, Database, RefreshCw, Key, LogOut, CheckCircle2, ShieldAlert, AlertTriangle } from 'lucide-react';
+import { X, Settings, Home, Database, RefreshCw, Key, LogOut, CheckCircle2, ShieldAlert, AlertTriangle, Target } from 'lucide-react';
 import { SheetSettings, SheetWarning } from '../types';
 
 interface SettingsModalProps {
@@ -10,11 +10,45 @@ interface SettingsModalProps {
   onRefresh: () => void;
 }
 
+export const DEFAULT_TARGETS = {
+  occupancy: 70, // 70%
+  adr: 180, // $180
+  revpar: 120, // $120
+  bookedNights: 20, // 20 nights
+  netMargin: 35, // 35%
+  revenue: 5000 // $5,000
+};
+
 export default function SettingsModal({ onClose, settings, warnings, loadedAt, onRefresh }: SettingsModalProps) {
   const [authStatus, setAuthStatus] = useState<any>(null);
   const [isVerifying, setIsVerifying] = useState(true);
   const [isSyncingTurnovers, setIsSyncingTurnovers] = useState(false);
   const [turnoverSyncMessage, setTurnoverSyncMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const [kpiTargets, setKpiTargets] = useState(() => {
+    try {
+      const saved = localStorage.getItem('str_command_center_kpi_targets');
+      if (saved) {
+        return { ...DEFAULT_TARGETS, ...JSON.parse(saved) };
+      }
+    } catch (e) {
+      console.warn("Failed to parse KPI targets from localStorage", e);
+    }
+    return DEFAULT_TARGETS;
+  });
+
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  const handleSaveTargets = () => {
+    try {
+      localStorage.setItem('str_command_center_kpi_targets', JSON.stringify(kpiTargets));
+      setSaveSuccess(true);
+      window.setTimeout(() => setSaveSuccess(false), 3000);
+      onRefresh(); // Trigger global update to refresh KPI cards immediately
+    } catch (e) {
+      console.error("Failed to save targets to localStorage", e);
+    }
+  };
 
   const fetchAuthStatus = async () => {
     setIsVerifying(true);
@@ -251,6 +285,89 @@ export default function SettingsModal({ onClose, settings, warnings, loadedAt, o
                 </button>
               </div>
             )}
+          </div>
+
+          <div className="bg-slate-50 border border-slate-150 rounded-xl p-4">
+            <h4 className="text-xs font-bold text-[#1a1a2e] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+              <Target className="w-4 h-4 text-[#4263eb]" />
+              <span>KPI Target Benchmarks</span>
+            </h4>
+            <p className="text-[10px] text-[#8a90a6] font-semibold mb-3">
+              Define target values to calculate performance deltas on your Reports page.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[9px] font-black text-[#8a90a6] uppercase tracking-wider mb-1">Occupancy Target (%)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={kpiTargets.occupancy}
+                  onChange={e => setKpiTargets({ ...kpiTargets, occupancy: Math.max(0, Number(e.target.value)) })}
+                  className="w-full p-2 border border-[#eef0f8] rounded-lg text-xs font-bold text-[#1a1a2e] bg-white outline-none focus:border-[#4263eb] transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-[9px] font-black text-[#8a90a6] uppercase tracking-wider mb-1">ADR Target ($)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={kpiTargets.adr}
+                  onChange={e => setKpiTargets({ ...kpiTargets, adr: Math.max(0, Number(e.target.value)) })}
+                  className="w-full p-2 border border-[#eef0f8] rounded-lg text-xs font-bold text-[#1a1a2e] bg-white outline-none focus:border-[#4263eb] transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-[9px] font-black text-[#8a90a6] uppercase tracking-wider mb-1">RevPAR Target ($)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={kpiTargets.revpar}
+                  onChange={e => setKpiTargets({ ...kpiTargets, revpar: Math.max(0, Number(e.target.value)) })}
+                  className="w-full p-2 border border-[#eef0f8] rounded-lg text-xs font-bold text-[#1a1a2e] bg-white outline-none focus:border-[#4263eb] transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-[9px] font-black text-[#8a90a6] uppercase tracking-wider mb-1">Booked Nights Target</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={kpiTargets.bookedNights}
+                  onChange={e => setKpiTargets({ ...kpiTargets, bookedNights: Math.max(0, Number(e.target.value)) })}
+                  className="w-full p-2 border border-[#eef0f8] rounded-lg text-xs font-bold text-[#1a1a2e] bg-white outline-none focus:border-[#4263eb] transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-[9px] font-black text-[#8a90a6] uppercase tracking-wider mb-1">Net Margin Target (%)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={kpiTargets.netMargin}
+                  onChange={e => setKpiTargets({ ...kpiTargets, netMargin: Math.max(0, Number(e.target.value)) })}
+                  className="w-full p-2 border border-[#eef0f8] rounded-lg text-xs font-bold text-[#1a1a2e] bg-white outline-none focus:border-[#4263eb] transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-[9px] font-black text-[#8a90a6] uppercase tracking-wider mb-1">Total Revenue Target ($)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={kpiTargets.revenue}
+                  onChange={e => setKpiTargets({ ...kpiTargets, revenue: Math.max(0, Number(e.target.value)) })}
+                  className="w-full p-2 border border-[#eef0f8] rounded-lg text-xs font-bold text-[#1a1a2e] bg-white outline-none focus:border-[#4263eb] transition-colors"
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveTargets}
+              className={`w-full mt-4 py-2 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.99] ${
+                saveSuccess ? 'bg-[#2d7e5c] hover:bg-[#25694d]' : 'bg-[#4263eb] hover:bg-[#3b5bdb]'
+              }`}
+            >
+              <span>{saveSuccess ? 'Targets Saved Successfully! ✓' : 'Save Targets'}</span>
+            </button>
           </div>
 
           {warnings.length > 0 && (

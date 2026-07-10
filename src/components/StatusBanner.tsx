@@ -142,7 +142,7 @@ function MiniMetric({ value, label }: { value: React.ReactNode; label: string })
 }
 
 export default function StatusBanner({ bookings, todayDate, turnovers, tasks, calendarImports, settings, canWriteTurnovers, onTurnoverClick }: StatusBannerProps) {
-  const [mobileCollapsed, setMobileCollapsed] = useState(false);
+  const [mobileCollapsed, setMobileCollapsed] = useState(true);
   const decision = evaluatePropertyStatus({ bookings, turnovers, tasks, calendarImports, settings });
   const {
     activeDerivedTurnover,

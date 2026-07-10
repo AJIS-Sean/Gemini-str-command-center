@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Booking, ChannelFilter, DerivedTurnover, SheetSettings, Turnover, WeekInfo, DayInfo } from '../types';
-import { Database } from 'lucide-react';
+import { Booking, ChannelFilter, DerivedTurnover, SheetSettings, Turnover, WeekInfo, DayInfo, Task } from '../types';
+import { Database, Wrench, CheckCircle2, Clock, Trash2, Plus, X, AlertTriangle } from 'lucide-react';
 import { nightsBetween, parseLocalDate, toDateString } from '../dateUtils';
 import { formatCurrency, formatCompactCurrency, isCalendarVisualBooking, isOccupancyEligibleBooking, isRevenueEligibleBooking, monthlyEstimatedPayout } from '../bookingMetrics';
 import { buildDerivedTurnovers } from '../turnoverUtils';
@@ -16,6 +16,11 @@ interface CalendarGridProps {
   settings: SheetSettings;
   onBookingClick: (booking: Booking) => void;
   onTurnoverClick: (turnover: DerivedTurnover) => void;
+  tasks?: Task[];
+  canWriteTasks?: boolean;
+  onSaveTask?: (payload: any) => Promise<void>;
+  onUpdateTask?: (taskId: string, payload: any) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
 }
 
 export default function CalendarGrid({
@@ -26,7 +31,12 @@ export default function CalendarGrid({
   turnovers,
   settings,
   onBookingClick,
-  onTurnoverClick
+  onTurnoverClick,
+  tasks = [],
+  canWriteTasks = false,
+  onSaveTask,
+  onUpdateTask,
+  onDeleteTask
 }: CalendarGridProps) {
   const derivedTurnovers = buildDerivedTurnovers(bookings, turnovers);
   const [hoveredBooking, setHoveredBooking] = useState<{
@@ -34,6 +44,127 @@ export default function CalendarGrid({
     durationNights: number;
     style: React.CSSProperties;
   } | null>(null);
+
+  // Maintenance Task Modal State
+  const [taskModalDate, setTaskModalDate] = useState<string | null>(null);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+
+  // Form states
+  const [taskDescription, setTaskDescription] = useState('');
+  const [taskPriority, setTaskPriority] = useState('Medium');
+  const [taskStatus, setTaskStatus] = useState('Open');
+  const [taskOwner, setTaskOwner] = useState('Sean');
+  const [taskNotes, setTaskNotes] = useState('');
+  const [taskBlocks, setTaskBlocks] = useState(false);
+  const [taskError, setTaskError] = useState<string | null>(null);
+  const [isTaskSaving, setIsTaskSaving] = useState(false);
+
+  const closeTaskModal = () => {
+    setIsTaskModalOpen(false);
+    setShowDeleteConfirm(false);
+  };
+
+  const handleOpenAddTask = (dateStr: string) => {
+    if (!canWriteTasks) return;
+    setTaskModalDate(dateStr);
+    setEditingTask(null);
+    setTaskDescription('');
+    setTaskPriority('Medium');
+    setTaskStatus('Open');
+    setTaskOwner('Sean');
+    setTaskNotes('');
+    setTaskBlocks(false);
+    setTaskError(null);
+    setShowDeleteConfirm(false);
+    setIsTaskModalOpen(true);
+  };
+
+  const handleOpenEditTask = (task: Task) => {
+    if (!canWriteTasks) return;
+    setTaskModalDate(task.dueDate);
+    setEditingTask(task);
+    setTaskDescription(task.description);
+    setTaskPriority(task.priority || 'Medium');
+    setTaskStatus(task.status || 'Open');
+    setTaskOwner(task.owner || 'Sean');
+    setTaskNotes(task.notes || '');
+    setTaskBlocks(task.blocksGuestReadiness === true);
+    setTaskError(null);
+    setShowDeleteConfirm(false);
+    setIsTaskModalOpen(true);
+  };
+
+  const handleSaveTaskSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isTaskSaving) return;
+    if (!taskDescription.trim()) {
+      setTaskError('Description is required.');
+      return;
+    }
+
+    setIsTaskSaving(true);
+    setTaskError(null);
+
+    try {
+      if (editingTask) {
+        if (onUpdateTask) {
+          await onUpdateTask(editingTask.taskId, {
+            createdDate: editingTask.createdDate,
+            priority: taskPriority,
+            status: taskStatus,
+            owner: taskOwner,
+            dueDate: taskModalDate || editingTask.dueDate,
+            category: 'Maintenance',
+            relatedBookingId: editingTask.relatedBookingId || '',
+            relatedTurnoverId: editingTask.relatedTurnoverId || '',
+            description: taskDescription,
+            blocksGuestReadiness: taskBlocks,
+            notes: taskNotes
+          });
+        }
+      } else {
+        if (onSaveTask) {
+          await onSaveTask({
+            createdDate: toDateString(new Date()),
+            priority: taskPriority,
+            status: taskStatus,
+            owner: taskOwner,
+            dueDate: taskModalDate || toDateString(new Date()),
+            category: 'Maintenance',
+            description: taskDescription,
+            blocksGuestReadiness: taskBlocks,
+            notes: taskNotes
+          });
+        }
+      }
+      closeTaskModal();
+    } catch (err: any) {
+      setTaskError(err.message || 'Failed to save the maintenance task.');
+    } finally {
+      setIsTaskSaving(false);
+    }
+  };
+
+  const handleDeleteTaskSubmit = async () => {
+    if (!editingTask || !onDeleteTask || isTaskSaving) return;
+    
+    const confirmed = window.confirm(`Delete maintenance task "${editingTask.description}"?`);
+    if (!confirmed) return;
+
+    setIsTaskSaving(true);
+    setTaskError(null);
+
+    try {
+      await onDeleteTask(editingTask.taskId);
+      closeTaskModal();
+    } catch (err: any) {
+      setTaskError(err.message || 'Failed to delete the maintenance task.');
+    } finally {
+      setIsTaskSaving(false);
+    }
+  };
 
   const showBookingTooltip = (booking: Booking, event: React.MouseEvent<HTMLDivElement>) => {
     const shouldDisableTooltip = window.matchMedia('(max-width: 767px)').matches
@@ -249,6 +380,18 @@ export default function CalendarGrid({
           return turnoverDate >= wkStart && turnoverDate < wkEnd;
         });
 
+        const weekTasks = (tasks || []).filter(t => {
+          const cat = t.category?.toLowerCase();
+          return (cat === 'maintenance' || !cat) && week.days.some(d => d.dateString === t.dueDate);
+        });
+
+        const maxTasksInWeek = Math.max(
+          0,
+          ...week.days.map(day => {
+            return weekTasks.filter(t => t.dueDate === day.dateString).length;
+          })
+        );
+
         const getTurnoverStatusClass = (_turnover: DerivedTurnover) => {
           return 'bg-[#d8d9df] text-[#4f5360] border border-[#c4c6cf]';
         };
@@ -307,14 +450,15 @@ export default function CalendarGrid({
                 {week.days.map((day) => {
                   const cellClass = getDayCellClass(day);
                   const isCurrent = day.isCurrentMonth;
+                  const dayTasks = (tasks || []).filter(t => t.dueDate === day.dateString && (t.category?.toLowerCase() === 'maintenance' || !t.category));
 
                   return (
                     <div
                       key={day.dateString}
-                      className={`h-full p-1 sm:p-2 flex flex-col justify-between relative transition-all duration-150 ${cellClass}`}
+                      className={`h-full p-1 sm:p-2 flex flex-col justify-between relative transition-all duration-150 group/cell ${cellClass}`}
                     >
                       {/* Top row of cell: date number + NOW badge */}
-                      <div className="flex justify-between items-start">
+                      <div className="flex justify-between items-start select-none">
                         <span className={`text-[11px] sm:text-[12px] font-semibold tracking-tight ${
                           day.isToday 
                             ? 'text-[#4263eb] font-bold text-sm' 
@@ -331,11 +475,47 @@ export default function CalendarGrid({
                       </div>
  
                       {/* Open dates "avail" subtle stamp */}
-                      {day.isFree && !day.isPast && (
+                      {day.isFree && !day.isPast && dayTasks.length === 0 && (
                         <div className="hidden lg:block text-center mb-1 text-[9px] font-bold uppercase tracking-wider text-[#9dd4af] animate-pulse">
                           avail
                         </div>
                       )}
+
+                      {/* Bottom half of the date block: Maintenance Tasks area */}
+                      <div 
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (canWriteTasks) {
+                            handleOpenAddTask(day.dateString);
+                          }
+                        }}
+                        className="mt-auto pt-1 min-h-[35px] flex flex-col justify-start gap-1 cursor-pointer pointer-events-auto hover:bg-black/5 rounded-sm p-1 transition-colors"
+                      >
+                        {/* List current tasks */}
+                        {dayTasks.map((task) => (
+                          <div
+                            key={task.taskId}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenEditTask(task);
+                            }}
+                            className="text-[8px] sm:text-[9px] px-2 py-1 rounded leading-none font-semibold flex items-center justify-between gap-1 transition-all hover:scale-[1.02] cursor-pointer bg-[#424B54] text-white border border-[#424B54] shadow-xs"
+                            title={`Maintenance Task: ${task.description}`}
+                          >
+                            <span className="truncate flex items-center gap-1">
+                              <Wrench className="w-2.5 h-2.5 text-[#fafafa] shrink-0" />
+                              {task.description}
+                            </span>
+                          </div>
+                        ))}
+
+                        {/* Interactive "+ Add" trigger on hover */}
+                        {canWriteTasks && dayTasks.length === 0 && (
+                          <span className="hidden group-hover/cell:inline-block text-[8px] text-gray-400 font-bold text-center self-center bg-gray-50 hover:bg-gray-100 hover:text-[#4263eb] px-1.5 py-0.5 rounded border border-gray-200 border-dashed transition-all select-none">
+                            + Add Task
+                          </span>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -343,7 +523,13 @@ export default function CalendarGrid({
 
               {/* Layer 2: Booking Bars Canvas (Overlay) */}
               {/* Spaced downward to leave dates readable */}
-              <div className="relative pt-[23px] sm:pt-[28px] pb-1.5 sm:pb-2 px-0 z-5 pointer-events-none flex flex-col gap-1 min-h-[65px] sm:min-h-[85px]">
+              <div 
+                className="relative pt-[23px] sm:pt-[28px] px-0 z-5 pointer-events-none flex flex-col gap-1"
+                style={{
+                  paddingBottom: `${8 + maxTasksInWeek * 24}px`,
+                  minHeight: `${85 + maxTasksInWeek * 24}px`
+                }}
+              >
                 {(() => {
                   // Sort & segment bookings into tracks so they don't overlap vertically on nights
                   const sortedWeekBookings = [...weekBookings].sort((a, b) => {
@@ -567,6 +753,111 @@ export default function CalendarGrid({
           <div className="text-[9px] text-right font-semibold text-[#4263eb] pt-0.5 uppercase tracking-wide">
             Click to inspect Sheet details
           </div>
+        </div>
+      )}
+
+      {/* Maintenance Task Modal */}
+      {isTaskModalOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <form
+            onSubmit={handleSaveTaskSubmit}
+            className="bg-white rounded-xl shadow-2xl border border-[#e8e4da] w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-150 flex flex-col"
+          >
+            <div className="bg-[#1a1d2e] px-6 py-4 flex justify-between items-center text-white flex-shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Wrench className="w-4 h-4 text-[#e8c97a]" />
+                <span className="text-sm font-bold tracking-tight uppercase truncate">
+                  {editingTask ? 'Edit Maintenance Task' : 'Add Maintenance Task'}
+                </span>
+              </div>
+              <button 
+                type="button" 
+                onClick={closeTaskModal} 
+                className="text-[#8a90a6] hover:text-white cursor-pointer p-1 transition-colors" 
+                title="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 flex-1 bg-[#fafaf8] space-y-4">
+              {taskError && (
+                <div className="bg-red-50 border border-red-200 text-red-800 p-3 rounded text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>{taskError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold text-[#6f7489] uppercase tracking-wider">Scheduled Date</span>
+                  <div className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#1a1a2e] font-mono">
+                    {taskModalDate}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold text-[#6f7489] uppercase tracking-wider">Category</span>
+                  <div className="bg-[#fafaf8] border border-[#f0eee6] rounded p-2.5 text-xs font-bold text-[#1a1a2e]">
+                    Maintenance
+                  </div>
+                </div>
+              </div>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[10px] font-bold text-[#6f7489] uppercase tracking-wider">Description</span>
+                <input
+                  type="text"
+                  required
+                  value={taskDescription}
+                  onChange={(e) => setTaskDescription(e.target.value)}
+                  className="bg-white border border-[#e8e4da] rounded p-2.5 text-xs font-bold text-[#1a1a2e] outline-none focus:border-[#4263eb] transition-all"
+                  placeholder="e.g. Repair master bathroom sink faucet"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="text-[10px] font-bold text-[#6f7489] uppercase tracking-wider">Notes (Optional)</span>
+                <textarea
+                  value={taskNotes}
+                  onChange={(e) => setTaskNotes(e.target.value)}
+                  className="bg-white border border-[#e8e4da] rounded p-2.5 text-xs text-[#1a1a2e] outline-none focus:border-[#4263eb] transition-all min-h-[60px]"
+                  placeholder="Add details, materials needed, etc."
+                />
+              </label>
+            </div>
+
+            <div className="bg-[#fafaf8] px-6 py-4 border-t border-[#e8e4da] flex justify-between gap-3">
+              {editingTask ? (
+                <button
+                  type="button"
+                  onClick={handleDeleteTaskSubmit}
+                  disabled={isTaskSaving}
+                  className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-extrabold text-xs uppercase px-4 py-2.5 rounded transition-all flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={closeTaskModal}
+                  className="bg-white hover:bg-gray-100 text-[#5a5f75] border border-gray-300 text-xs uppercase font-extrabold px-4 py-2.5 rounded transition-all cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isTaskSaving}
+                  className="bg-[#4263eb] hover:bg-[#3553ce] text-white text-xs uppercase font-extrabold px-5 py-2.5 rounded transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isTaskSaving ? 'Saving...' : 'Save Task'}
+                </button>
+              </div>
+            </div>
+          </form>
         </div>
       )}
     </div>
